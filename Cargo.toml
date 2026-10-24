@@ -1,0 +1,27 @@
+[workspace]
+members = ["crates/azrem-core", "crates/azrem-browser-bridge", "src-tauri"]
+default-members = ["crates/azrem-core"]
+resolver = "2"
+
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.cx448]
+opt-level = 3
+
+[profile.dev.package.ml-dsa]
+opt-level = 3
+
+[profile.dev.package.ml-kem]
+opt-level = 3
+
+[profile.dev.package.pgp]
+opt-level = 2
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

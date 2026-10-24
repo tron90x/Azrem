@@ -1,0 +1,105 @@
+/* Azrem's complete Material Design 3 light skin. Semantic tokens keep the
+   original Azrem colors as the untouched fallbacks in style.css. */
+:root[data-theme="material"] {
+  color-scheme: light;
+  --ui-font: "Roboto", "Noto Sans", sans-serif;
+  --canvas: #fffbfe; --text-strong: #1d1b20; --text-secondary: #49454f; --text-tertiary: #625d69;
+  --muted: #49454f; --line: #cac4d0; --border-strong: #79747e;
+  --mint: #6750a4; --violet: #006a6a; --on-primary: #ffffff;
+  --surface-sidebar: #f3edf7; --surface-container: #f7f2fa; --surface-inset: #f3edf7;
+  --field-surface: #fffbfe; --select-surface: #fffbfe; --select-text: #1d1b20; --select-border: #79747e;
+  --disabled-text: #6b6570; --placeholder: #6b6570;
+  --primary-container: #eaddff; --primary-border: #6750a4;
+  --secondary-container: #e8def8; --on-secondary-container: #1d192b; --action-text: #6750a4;
+  --pq-container: #d0e8e7; --pq-border: #4a7472; --pq-caption: #375f5e; --pq-on-container: #004f4f;
+  --info-container: #e8def8; --on-info-container: #1d192b; --info-outline: #79747e; --info-accent: #6750a4;
+  --warning-container: #ffefc4; --on-warning-container: #594000; --warning-text: #705000; --warning-outline: #997515;
+  --error-text: #b3261e; --error-outline: #b3261e; --error-container: #f9dedc; --on-error-container: #410e0b;
+  --success-text: #146c2e; --success-outline: #37854e; --dot-color: #6750a4;
+  --result-surface: #f3edf7; --result-text: #1d1b20; --swatch-border: #79747e;
+  --elevation-1: 0 1px 3px #1d1b2026, 0 1px 2px #1d1b201a;
+  --elevation-2: 0 3px 8px #1d1b2029, 0 1px 3px #1d1b201a;
+}
+html[data-theme="material"] body { font-size: 14px; line-height: 1.5; }
+html[data-theme="material"] h1 { font-size: clamp(26px, 3vw, 36px); line-height: 1.2; font-weight: 400; letter-spacing: 0; }
+html[data-theme="material"] h2 { font-size: 20px; line-height: 1.4; font-weight: 500; letter-spacing: 0; }
+html[data-theme="material"] h3, html[data-theme="material"] .workspace-panel h3 { font-size: 16px; font-weight: 500; line-height: 1.5; }
+html[data-theme="material"] h4 { font-size: 14px; font-weight: 500; }
+html[data-theme="material"] p, html[data-theme="material"] label { font-size: 14px; line-height: 1.55; }
+html[data-theme="material"] label { font-weight: 500; letter-spacing: .1px; }
+html[data-theme="material"] .small, html[data-theme="material"] .footnote, html[data-theme="material"] .compact,
+html[data-theme="material"] .key-parameter, html[data-theme="material"] .pgp-options, html[data-theme="material"] .security-details { font-size: 12px; line-height: 1.6; }
+html[data-theme="material"] code, html[data-theme="material"] .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+html[data-theme="material"] .brand { font-weight: 500; letter-spacing: 0; }
+html[data-theme="material"] .brand-version, html[data-theme="material"] .local-badge, html[data-theme="material"] .header-label,
+html[data-theme="material"] .eyebrow, html[data-theme="material"] footer code { font-size: 10px; letter-spacing: .5px; }
+html[data-theme="material"] .sidebar { border-right: 0; padding: 24px 16px; }
+html[data-theme="material"] .tagline { margin: 20px 8px 28px; font-size: 12px; }
+html[data-theme="material"] nav { gap: 4px; }
+html[data-theme="material"] .nav-item { min-height: 48px; border: 0; border-radius: 28px; padding: 12px 16px; font-size: 14px; font-weight: 500; letter-spacing: .1px; }
+html[data-theme="material"] .nav-item.active { color: #21005d; }
+html[data-theme="material"] .main > header { background: var(--canvas); min-height: 104px; }
+html[data-theme="material"] .mode-button { border-radius: 20px; min-height: 64px; padding: 12px 16px; }
+html[data-theme="material"] .mode-button strong { font-size: 14px; font-weight: 500; }
+html[data-theme="material"] .mode-button small { font-size: 11px; }
+html[data-theme="material"] .profile-indicator { font-size: 12px; }
+html[data-theme="material"] .panel { border-radius: 24px; border-color: transparent; box-shadow: var(--elevation-1); padding: 24px; }
+html[data-theme="material"] .editor-panel { padding: 0; }
+html[data-theme="material"] .metadata-card, html[data-theme="material"] .key-card,
+html[data-theme="material"] .key-material, html[data-theme="material"] .uid-card,
+html[data-theme="material"] .key-parameters, html[data-theme="material"] .management-form,
+html[data-theme="material"] .file-queue-item, html[data-theme="material"] .file-job-item,
+html[data-theme="material"] .mail-attachments article { border-radius: 16px; }
+html[data-theme="material"] .document-bar { border-radius: 20px; padding: 16px; }
+html[data-theme="material"] button { position: relative; overflow: hidden; isolation: isolate; font-size: 14px; font-weight: 500; letter-spacing: .1px; min-height: 40px; border-radius: 20px; transition: box-shadow .18s ease, background-color .18s ease, color .18s ease; }
+html[data-theme="material"] button:not(:disabled):hover { filter: none; box-shadow: var(--elevation-1); }
+html[data-theme="material"] button:active { box-shadow: none; }
+html[data-theme="material"] .primary, html[data-theme="material"] .secondary { padding: 10px 24px; }
+html[data-theme="material"] .primary { border-color: transparent; }
+html[data-theme="material"] .primary:hover { background: #59438f; }
+html[data-theme="material"] .secondary { border-color: transparent; }
+html[data-theme="material"] .secondary:hover { background: #ddd2f0; }
+html[data-theme="material"] .quiet { padding: 8px 12px; }
+html[data-theme="material"] .quiet:hover { background: #6750a414; }
+html[data-theme="material"] button:disabled { opacity: 1; color: #66616c; background: #1d1b2014; border-color: transparent; cursor: default; box-shadow: none; }
+html[data-theme="material"] .tabs { padding: 0 24px; gap: 24px; }
+html[data-theme="material"] .tabs button { border-radius: 0; min-height: 48px; padding: 12px 4px; box-shadow: none; }
+html[data-theme="material"] .document-tabs button { border-radius: 20px; padding: 8px 16px; font-size: 13px; }
+html[data-theme="material"] .document-tabs button.active { background: var(--primary-container); }
+html[data-theme="material"] input:not([type="checkbox"]):not([type="radio"]),
+html[data-theme="material"] select, html[data-theme="material"] textarea { border-radius: 4px; border-color: var(--border-strong); font-size: 14px; min-height: 48px; padding: 12px 14px; transition: border-color .15s ease, box-shadow .15s ease; }
+html[data-theme="material"] input:not([type="checkbox"]):not([type="radio"]):focus,
+html[data-theme="material"] select:focus, html[data-theme="material"] textarea:focus { border-color: var(--mint); box-shadow: inset 0 0 0 1px var(--mint); }
+html[data-theme="material"] :focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
+html[data-theme="material"] input[type="checkbox"], html[data-theme="material"] input[type="radio"] { width: 20px; height: 20px; accent-color: var(--mint); }
+html[data-theme="material"] .checkbox-label, html[data-theme="material"] .recipient { min-height: 40px; }
+html[data-theme="material"] .recipient strong, html[data-theme="material"] .key-card > div { font-size: 14px; }
+html[data-theme="material"] .recipient code, html[data-theme="material"] .material-details,
+html[data-theme="material"] .signature-card dt, html[data-theme="material"] .signature-card dd { font-size: 12px; }
+html[data-theme="material"] .count, html[data-theme="material"] .badge { border-radius: 8px; font-size: 12px; }
+html[data-theme="material"] .notice, html[data-theme="material"] .irreversible-confirmation { border-radius: 16px; font-size: 13px; }
+html[data-theme="material"] .status { font-size: 12px; }
+html[data-theme="material"] .status.success .dot { background: var(--success-text); }
+html[data-theme="material"] .status.warning .dot { background: var(--warning-text); }
+html[data-theme="material"] progress { height: 6px; border: 0; border-radius: 4px; overflow: hidden; background: var(--primary-container); }
+html[data-theme="material"] progress::-webkit-progress-bar { background: var(--primary-container); border-radius: 4px; }
+html[data-theme="material"] progress::-webkit-progress-value { background: var(--mint); border-radius: 4px; }
+html[data-theme="material"] #module-result table { font-size: 13px; }
+html[data-theme="material"] #module-result th { background: var(--secondary-container); font-weight: 500; }
+.font-license { margin-top: 24px; }
+.font-license pre { max-height: 280px; overflow: auto; white-space: pre-wrap; font-size: 12px; }
+.theme-confirm { width: min(480px, calc(100vw - 48px)); padding: 24px; border: 0; border-radius: 28px; background: var(--surface-container, #161f28); color: var(--text-strong, #e7eced); box-shadow: 0 8px 32px #00000040; }
+.theme-confirm::backdrop { background: #1d1b2066; }
+.theme-confirm h2 { margin: 0 0 16px; }
+.theme-confirm p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.theme-confirm .actions { justify-content: flex-end; margin: 24px 0 0; }
+.material-ripple { position: absolute; border-radius: 50%; background: currentColor; opacity: 0; transform: scale(0); pointer-events: none; z-index: -1; animation: material-ripple .55s ease-out; }
+@keyframes material-ripple { from { transform: scale(0); opacity: .2; } to { transform: scale(1); opacity: 0; } }
+@media (max-width: 800px) {
+  html[data-theme="material"] .sidebar { padding: 16px; }
+  html[data-theme="material"] nav { overflow-x: auto; flex-wrap: nowrap; }
+  html[data-theme="material"] .nav-item { flex-shrink: 0; }
+  html[data-theme="material"] .panel { padding: 20px; }
+  html[data-theme="material"] .editor-panel { padding: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .material-ripple { animation: none; } }

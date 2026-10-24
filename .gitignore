@@ -1,0 +1,23 @@
+/node_modules/
+/dist/
+/target/
+/test-results/
+/playwright-report/
+/src-tauri/gen/
+*.azkey
+*.azpq
+__pycache__/
+*.pyc
+
+# Local application data, backups and credentials
+/Azrem-data/
+/gnupg/
+/rpgp/
+/pq/
+.env
+.env.*
+!.env.example
+*.azbackup
+*.gfpack
+*.gfp
+*.key

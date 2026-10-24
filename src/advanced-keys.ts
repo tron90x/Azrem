@@ -1,0 +1,32 @@
+import type { Messages } from "./i18n";
+import { escapeHtml as escape } from "./key-list";
+export type KeyUsage = "sign" | "encrypt" | "authenticate";
+export type KeyAlgorithm = { id: string; bits: number; primary: boolean; usages: KeyUsage[] };
+export type GenerationSubkey = { algorithm: string; usages: KeyUsage[]; expiry: string };
+export type AdvancedKeyState = { enabled: boolean; comment: string; primary_algorithm: string; primary_sign: boolean; primary_expiry: string; subkeys: GenerationSubkey[]; generation: GenerationOutcome | null; batch: KeyBatchReport | null };
+export type GenerationOutcome = { fingerprint: string; subkeys: string[]; complete: boolean; error: string | null };
+export type KeyBatchReport = { succeeded: number; failed: number; items: { fingerprint: string; success: boolean; path: string | null; changed_targets: string[]; error: string | null }[] };
+export const newAdvancedKeyState = (): AdvancedKeyState => ({ enabled: false, comment: "", primary_algorithm: "ed25519", primary_sign: false, primary_expiry: "1y", subkeys: [{ algorithm: "cv25519", usages: ["encrypt"], expiry: "1y" }, { algorithm: "ed25519", usages: ["sign"], expiry: "1y" }], generation: null, batch: null });
+export const previewAlgorithms: KeyAlgorithm[] = [
+  ...[3072, 4096].map(bits => ({ id: `rsa${bits}`, bits, primary: true, usages: ["sign", "encrypt", "authenticate"] as KeyUsage[] })),
+  { id: "ed25519", bits: 255, primary: true, usages: ["sign", "authenticate"] }, { id: "cv25519", bits: 255, primary: false, usages: ["encrypt"] },
+  { id: "ed448", bits: 448, primary: true, usages: ["sign", "authenticate"] }, { id: "cv448", bits: 448, primary: false, usages: ["encrypt"] },
+  ...[["nistp256", 256], ["nistp384", 384], ["nistp521", 521], ["brainpoolP256r1", 256], ["brainpoolP384r1", 384], ["brainpoolP512r1", 512], ["secp256k1", 256]].map(([id, bits]) => ({ id: String(id), bits: Number(bits), primary: true, usages: ["sign", "encrypt", "authenticate"] as KeyUsage[] })),
+];
+export function advancedGenerationHtml(state: AdvancedKeyState, algorithms: KeyAlgorithm[], m: Messages, disabled: string) {
+  if (!state.enabled) return "";
+  const options = (value: string, primary = false) => algorithms.filter(algorithm => !primary || algorithm.primary).map(algorithm => `<option value="${algorithm.id}" ${algorithm.id === value ? "selected" : ""}>${algorithm.id} · ${algorithm.bits} bits</option>`).join("");
+  return `<p class="small">${m.advancedGenerationHelp}</p><label for="advanced-comment">${m.generationComment}</label><input id="advanced-comment" value="${escape(state.comment)}" maxlength="150" ${disabled}><label for="advanced-primary">${m.primaryAlgorithm}</label><select id="advanced-primary" ${disabled}>${options(state.primary_algorithm, true)}</select><p class="small">${m.primaryCertification}</p><label class="checkbox-label"><input id="advanced-primary-sign" type="checkbox" ${state.primary_sign ? "checked" : ""} ${disabled}>${m.primaryCanSign}</label><label for="advanced-primary-expiry">${m.advancedExpiry}</label><input id="advanced-primary-expiry" value="${escape(state.primary_expiry)}" maxlength="10" ${disabled}><p class="small">${m.advancedExpiryHelp}</p><h3>${m.advancedSubkeys}</h3>${state.subkeys.map((subkey, index) => {
+    const spec = algorithms.find(algorithm => algorithm.id === subkey.algorithm);
+    return `<article class="metadata-card"><label for="advanced-subkey-${index}">${m.subkeyAlgorithm} ${index + 1}</label><select id="advanced-subkey-${index}" data-advanced-algorithm="${index}" ${disabled}>${options(subkey.algorithm)}</select><div>${(["sign", "encrypt", "authenticate"] as const).map(usage => `<label class="checkbox-label"><input type="checkbox" data-advanced-usage="${index}" value="${usage}" ${subkey.usages.includes(usage) ? "checked" : ""} ${disabled || !spec?.usages.includes(usage) ? "disabled" : ""}>${({ sign: m.usageSign, encrypt: m.usageEncrypt, authenticate: m.usageAuthenticate })[usage]}</label>`).join("")}</div><label for="advanced-subkey-expiry-${index}">${m.advancedExpiry}</label><input id="advanced-subkey-expiry-${index}" data-advanced-expiry="${index}" value="${escape(subkey.expiry)}" maxlength="10" ${disabled}><button type="button" data-advanced-remove="${index}" class="quiet" ${disabled}>${m.advancedRemoveSubkey}</button></article>`;
+  }).join("")}<button id="advanced-add-subkey" type="button" class="secondary" ${disabled || state.subkeys.length >= 8 ? "disabled" : ""}>${m.advancedAddSubkey}</button>`;
+}
+export function generationOutcomeHtml(outcome: GenerationOutcome | null, m: Messages) {
+  return outcome ? `<section id="advanced-generation-result" class="panel"><h3>${m.advancedGenerationResult}</h3><code>${escape(outcome.fingerprint)}</code><p>${m.keySubkeys}: ${outcome.subkeys.length}</p>${!outcome.complete ? `<p class="verification-warning">${m.advancedGenerationPartial} ${escape(outcome.error || "")}</p>` : ""}</section>` : "";
+}
+export function advancedBulkHtml(m: Messages, disabled: string) {
+  return `<section><h3>${m.bulkKeyOperations}</h3><p class="small">${m.bulkKeyHelp}</p><label for="bulk-key-password">${m.bulkKeyPassword}</label><input id="bulk-key-password" type="password" autocomplete="off" ${disabled}><div class="actions"><button id="bulk-export-public" class="secondary" ${disabled}>${m.bulkExportPublic}</button><button id="bulk-export-private" class="secondary" ${disabled}>${m.bulkExportPrivate}</button></div><label for="bulk-key-expiry">${m.advancedExpiry}</label><input id="bulk-key-expiry" value="1y" maxlength="10" ${disabled}><label class="checkbox-label"><input id="bulk-include-subkeys" type="checkbox" ${disabled}>${m.bulkIncludeSubkeys}</label><button id="bulk-key-expiry-apply" class="secondary" ${disabled}>${m.bulkKeyExpiry}</button></section>`;
+}
+export function keyBatchReportHtml(report: KeyBatchReport | null, m: Messages) {
+  return report ? `<section id="key-batch-report" class="panel"><h2>${m.bulkKeyReport}</h2><p>${m.bulkKeySucceeded}: ${report.succeeded} · ${m.bulkKeyFailed}: ${report.failed}</p>${report.items.map(item => `<article class="metadata-card"><code>${escape(item.fingerprint)}</code><p class="${item.success ? "mail-verified" : "verification-warning"}">${item.success ? m.done : m.error}</p>${item.path ? `<code>${escape(item.path)}</code>` : ""}${item.changed_targets.length ? `<p>${m.bulkChangedTargets}: ${item.changed_targets.map(escape).join(" · ")}</p>` : ""}${item.error ? `<p>${escape(item.error)}</p>` : ""}</article>`).join("")}</section>` : "";
+}

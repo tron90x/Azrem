@@ -1,0 +1,37 @@
+{
+  "name": "azrem",
+  "version": "0.22.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "build:extensions": "python3 scripts/build-browser-extensions.py",
+    "test:extensions": "node --test browser-extensions/tests/*.test.mjs && python3 -m unittest discover -s tests -p test_browser_extension_packages.py",
+    "prepare:webmail": "python3 scripts/roundcube_test_server.py --prepare",
+    "test:webmail": "python3 -u scripts/check-browser-extensions-native.py --roundcube",
+    "stage:media": "node scripts/stage-media.mjs",
+    "preview": "vite preview --host 127.0.0.1",
+    "tauri": "tauri",
+    "package:linux": "tauri build --bundles deb,rpm,appimage",
+    "package:appimage": "tauri build --bundles appimage",
+    "icons": "tauri icon public/azrem.svg",
+    "test:core": "cargo test -p azrem-core",
+    "test:ui": "playwright test"
+  },
+  "dependencies": {
+    "@fontsource/atkinson-hyperlegible": "5.3.0",
+    "@fontsource/ibm-plex-mono": "5.3.0",
+    "@fontsource/ibm-plex-sans": "5.3.0",
+    "@fontsource/noto-sans": "5.3.0",
+    "@fontsource/roboto": "^5.2.9",
+    "@tauri-apps/api": "^2.8.0",
+    "@tauri-apps/plugin-dialog": "^2.4.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.1",
+    "@tauri-apps/cli": "2.12.1",
+    "typescript": "~5.9.3",
+    "vite": "^7.1.0"
+  }
+}

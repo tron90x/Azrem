@@ -1,0 +1,29 @@
+{
+  "kind": "azrem-application-module",
+  "api_version": 1,
+  "id": "azrem.example.text-tools",
+  "version": "1.0.0",
+  "name": "Text tools",
+  "description": "Reference Azrem API v1 module: local text transformation and public-key summaries. No cryptographic verdicts.",
+  "program": "/usr/bin/python3",
+  "arguments": ["module.py"],
+  "files": [],
+  "capabilities": ["document_read", "selection_public", "profile_info"],
+  "actions": [
+    {
+      "id": "transform",
+      "label": "Transform document text",
+      "context": "document",
+      "requires": ["document_read"],
+      "allow_apply": true,
+      "fields": [
+        {"type":"enum","id":"case","label":"Letter case","default":"unchanged","options":[{"value":"unchanged","label":"Unchanged"},{"value":"upper","label":"Uppercase"},{"value":"lower","label":"Lowercase"}]},
+        {"type":"string","id":"prefix","label":"Line prefix","default":"","max_length":128},
+        {"type":"boolean","id":"numbered","label":"Number lines","default":false},
+        {"type":"integer","id":"limit","label":"Maximum lines","default":100,"min":1,"max":10000}
+      ]
+    },
+    {"id":"keys","label":"Summarize selected public keys","context":"keys","requires":["selection_public"],"fields":[],"allow_apply":false},
+    {"id":"profile","label":"Show profile identifier","context":"global","requires":["profile_info"],"fields":[],"allow_apply":false}
+  ]
+}
