@@ -52,6 +52,7 @@ async function mockEngines(page: Page,holdCatalog=false) {
     Object.assign(window, { isTauri: true, requests, __TAURI_INTERNALS__: { invoke: async (command: string, args: Record<string, any>) => {
       if (command === "plugin:dialog|open") return "/usr/bin/python3";
       if (command === "plugin:dialog|save") return "/tmp/key.asc";
+      if (!args.request) return;
       const request = args.request; requests.push(structuredClone(request));
       if(request.kind==="extension_task_current")return task;
       if(request.kind==="extension_task_start"){pending=request.operation;task={id:(task?.id||0)+1,profile_id:active,document_id:request.operation.document_id??null,provider_id:request.operation.settings?.engine||request.operation.id||null,provider_binding:request.operation.settings?.provider_binding||null,operation:request.operation.op,state:"running",workspace:snapshot().workspace,progress:{stage:"probe_version",input_bytes:0,sent_bytes:0,output_bytes:0,elapsed_ms:1},result:null,error:null};if(!(window as any).holdExtensionTask)finish();return structuredClone(task);}
@@ -380,6 +381,7 @@ async function mockWorkspace(page: Page) {
     Object.assign(window, { isTauri: true, requests, __TAURI_INTERNALS__: { invoke: async (command: string, args: Record<string, any>) => {
       if (command === "plugin:dialog|save") return "/tmp/profile.azbackup";
       if (command === "plugin:dialog|open") return args.options.directory ? ++folders === 1 ? "/tmp/external" : "/tmp/existing-profile" : "/tmp/input.azbackup";
+      if (!args.request) return;
       const request = args.request; requests.push(structuredClone(request));
       if (request.kind === "file_job_current") return null;
       if (request.kind !== "workspace") return snapshot();
@@ -498,6 +500,7 @@ test("text outputs and verification reports belong to their document and edits i
     const fingerprint = "A".repeat(40);
     const state = { openpgp: [{ fingerprint, label: "Alice", secret: true, sign: true, encrypt: true }], pq: [], unlocked: null, gpg_version: "gpg test", engine_error: "" };
     Object.assign(window, { isTauri: true, __TAURI_INTERNALS__: { invoke: async (_command: string, args: { request: Record<string, any> }) => {
+      if (!args.request) return;
       const request = args.request;
       if (request.kind === "file_job_current") return null;
       if (request.kind === "text") return request.action === "sign" ? { output: `signature:${request.input}` } : { verified: true, fingerprint, verification: { all_valid: true, expected_signer: fingerprint, expected_signer_matches: true, decryption_ok: false, content_released: false, signatures: [] } };
@@ -536,6 +539,7 @@ async function mockMailEditor(page: Page, compose: boolean) {
     Object.assign(window, { isTauri: true, requests, __TAURI_INTERNALS__: { invoke: async (command: string, args: Record<string, any>) => {
       if (command === "plugin:dialog|open") return compose ? ["/tmp/rapport ɣ.bin"] : ["/tmp/incoming.eml"];
       if (command === "plugin:dialog|save") { Object.assign(window, { saveSuggestion: args.options.defaultPath }); return args.options.defaultPath.endsWith(".bin") ? "/tmp/extracted.bin" : "/tmp/exported.eml"; }
+      if (!args.request) return;
       const request = args.request; requests.push(structuredClone(request));
       if (request.kind === "file_job_current") return null;
       if (request.kind !== "mail") return state;
@@ -574,6 +578,7 @@ async function mockProtectedMail(page: Page) {
     const opaque = { kind: "encrypted", headers: outer, text: null, html_source: null, attachments: [], released: false, verified: false, encrypted: true, verification: null, protected_headers: null };
     Object.assign(window, { isTauri: true, requests, __TAURI_INTERNALS__: { invoke: async (command: string, args: Record<string, any>) => {
       if (command === "plugin:dialog|open") return ["/tmp/protected.eml"];
+      if (!args.request) return;
       const request = args.request; requests.push(structuredClone(request));
       if (request.kind === "file_job_current") return null;
       if (request.kind !== "mail") return { openpgp: [{ fingerprint, label: "Alice", secret: true, sign: true, encrypt: true }], pq: [], unlocked: null, gpg_version: "gpg test", engine_error: "" };
@@ -698,6 +703,7 @@ async function mockFileJobs(page: Page, scenario: "success" | "cancel" | "verify
           return `/tmp/signature-${++signature}.asc`;
         }
         if (command === "plugin:dialog|save") return args.options.defaultPath;
+        if (!args.request) return;
         const request = args.request;
         requests.push(structuredClone(request));
         if (request.kind === "bootstrap") return state;
@@ -719,6 +725,7 @@ async function mockTrees(page: Page, recovery = false) {
       files: files.map(file => ({ ...file, state: state === "completed" ? "completed" : "pending", progress: { input_bytes: state === "completed" ? 20 : 0, total_bytes: 20, output_bytes: 0, phase: "processing" }, outcome: null, error: null })) });
     Object.assign(window, { isTauri: true, requests, __TAURI_INTERNALS__: { invoke: async (command: string, args: Record<string, any>) => {
       if (command === "plugin:dialog|open") return args.options.directory ? ++directories === 1 ? "/tmp/source/Projet" : "/tmp/output" : ["/tmp/archive.tar.gz"];
+      if (!args.request) return;
       const request = args.request; requests.push(structuredClone(request));
       if (request.kind === "file_job_current") return recovery ? snapshot("interrupted") : null;
       if (request.kind === "file_tree") return { root: "/tmp/source/Projet", files: [{ source: "/tmp/source/Projet/a/same.txt", relative: "Projet/a/same.txt" }, { source: "/tmp/source/Projet/b/same.txt", relative: "Projet/b/same.txt" }], directories: ["Projet", "Projet/a", "Projet/b", "Projet/empty"] };
@@ -864,6 +871,7 @@ async function mockOrganization(page: Page) {
     const requests: Record<string, any>[] = [];
     Object.assign(window, { isTauri: true, requests, __TAURI_INTERNALS__: {
       invoke: async (_command: string, args: { request: Record<string, any> }) => {
+        if (!args.request) return;
         const request = args.request;
         requests.push(structuredClone(request));
         if (request.kind === "key_details") return details(request.fingerprint);
@@ -1137,6 +1145,7 @@ test("generation profiles show exact sizes, preserve form contents and submit th
     const state = { openpgp: [], pq: [], unlocked: null, gpg_version: "gpg test", engine_error: "" };
     Object.assign(window, { isTauri: true, __TAURI_INTERNALS__: {
       invoke: async (_command: string, args: { request: { kind: string } }) => {
+        if (!args.request) return;
         if (args.request.kind === "generate") Object.assign(window, { generatedRequest: args.request });
         return state;
       },
@@ -1182,6 +1191,7 @@ test("desktop bridge keeps encryption, detached signing and verification separat
       isTauri: true,
       __TAURI_INTERNALS__: {
         invoke: async (_command: string, args: { request: { kind: string; action?: string } }) => {
+          if (!args.request) return;
           if (args.request.kind === "bootstrap") return state;
           if (args.request.kind === "text") {
             if (args.request.action === "verify") return { output: "", verified: true, fingerprint };
@@ -1223,6 +1233,7 @@ test("OpenPGP combined operations render signature reports and withhold unverifi
     let checks = 0;
     Object.assign(window, { isTauri: true, __TAURI_INTERNALS__: {
       invoke: async (_command: string, args: { request: { kind: string; action?: string } }) => {
+        if (!args.request) return;
         if (args.request.kind === "bootstrap") return state;
         Object.assign(window, { lastRequest: args.request });
         if (args.request.action === "encrypt_sign") return { output: "encrypted-and-signed", verified: false };
@@ -1276,6 +1287,7 @@ test("OpenPGP private backup options and binary import are sent to the desktop b
       invoke: async (command: string, args: { options?: { defaultPath?: string }; request?: { kind: string; path?: string } }) => {
         if (command === "plugin:dialog|save") { Object.assign(window, { saveSuggestion: args.options?.defaultPath }); return "/tmp/private-backup.gpg"; }
         if (command === "plugin:dialog|open") return "/tmp/private-backup.gpg";
+        if (!args.request) return;
         if (args.request?.kind === "bootstrap") return state;
         if (args.request?.kind === "key_details") return null;
         Object.assign(window, { lastRequest: args.request });
@@ -1322,6 +1334,7 @@ async function mockLifecycle(page: Page, privatePrimary: boolean, advanced = fal
       invoke: async (command: string, args: { request?: Record<string, unknown>; options?: { defaultPath?: string; directory?: boolean } }) => {
         if (command === "plugin:dialog|save") return advanced ? `/tmp/${args.options?.defaultPath}` : "/tmp/lifecycle.rev";
         if (command === "plugin:dialog|open") return advanced ? args.options?.directory ? "/tmp/exports" : "/tmp/photo.jpg" : "/tmp/lifecycle.rev";
+        if (!args.request) return;
         const request = args.request!;
         if (request.kind === "bootstrap") return snapshot();
         if (request.kind === "key_details") return structuredClone(certificate);

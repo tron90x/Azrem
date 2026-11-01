@@ -351,12 +351,18 @@ fn launch_flags_and_invalid_catalog_preserve_existing_files() {
             "--data-dir",
             "folder with spaces",
             "--profile=default",
+            "--software-rendering",
+            "--diagnostics",
         ]
         .into_iter()
         .map(OsString::from),
     )
     .unwrap();
     assert!(launch.portable);
+    assert!(launch.software_rendering);
+    assert!(launch.diagnostics);
+    let defaults = Launch::parse([]).unwrap();
+    assert!(!defaults.software_rendering && !defaults.diagnostics);
     assert_eq!(
         launch.data_dir.unwrap(),
         PathBuf::from("folder with spaces")

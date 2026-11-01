@@ -60,9 +60,27 @@ pub(super) fn media_environment() -> std::io::Result<tempfile::TempDir> {
     Ok(registry)
 }
 
-pub(super) fn open(app: &tauri::App) -> tauri::Result<()> {
+/// Video codec discovery and WebView compositing are separate subsystems.
+/// The Intel i965/VA-API workaround must not force software compositing on every GPU.
+#[cfg(target_os = "linux")]
+fn hardware_policy_override(
+    software_rendering: bool,
+) -> Option<webkit2gtk::HardwareAccelerationPolicy> {
+    software_rendering.then_some(webkit2gtk::HardwareAccelerationPolicy::Never)
+}
+
+pub(super) fn open(
+    app: &tauri::App,
+    diagnostics: bool,
+    software_rendering: bool,
+) -> tauri::Result<()> {
     let config = &app.config().app.windows[0];
     let mut builder = tauri::WebviewWindowBuilder::from_config(app, config)?;
+    if diagnostics {
+        builder = builder.on_page_load(|_, event| {
+            eprintln!("[azrem startup] page-load={:?}", event.event());
+        });
+    }
     if let Some(monitor) = app.primary_monitor()? {
         let area = monitor.work_area();
         let scale = monitor.scale_factor();
@@ -80,27 +98,52 @@ pub(super) fn open(app: &tauri::App) -> tauri::Result<()> {
     // title bar and shadows otherwise shift the client below the work area.
     window.center()?;
     #[cfg(target_os = "linux")]
-    window.with_webview(|platform| {
-        use webkit2gtk::{HardwareAccelerationPolicy, SettingsExt, WebViewExt};
+    window.with_webview(move |platform| {
+        use webkit2gtk::{SettingsExt, WebViewExt};
+        platform.inner().connect_load_failed(move |_, _, _, _| {
+            if diagnostics {
+                eprintln!("[azrem startup] page-load-failed");
+            }
+            false
+        });
+        platform
+            .inner()
+            .connect_web_process_terminated(|_, reason| {
+                eprintln!("[azrem startup] web-process-terminated={reason:?}");
+            });
         if let Some(settings) = platform.inner().settings() {
-            // This is a local text/crypto UI, not a media player or a 3D canvas.
-            // VA-API discovery has reproduced i965 scanner crashes and a stuck close.
+            // Retain the media restrictions and the app/coreelements-only plugin registry.
+            // VA-API video discovery is unrelated to WebKit's compositor policy.
             settings.set_enable_media(false);
             settings.set_enable_mediasource(false);
             settings.set_enable_media_stream(false);
             settings.set_enable_webaudio(false);
             settings.set_enable_webgl(false);
-            settings.set_hardware_acceleration_policy(HardwareAccelerationPolicy::Never);
+            if let Some(policy) = hardware_policy_override(software_rendering) {
+                settings.set_hardware_acceleration_policy(policy);
+            }
+            if diagnostics {
+                eprintln!("[azrem startup] webview-hardware-policy={:?} policy-source={} media-plugins=app,coreelements",settings.hardware_acceleration_policy(),if software_rendering{"software-override"}else{"webkit-default"});
+            }
         }
     })?;
     #[cfg(not(target_os = "linux"))]
-    let _ = window;
+    let _ = (window, software_rendering);
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn normal_rendering_keeps_webkit_default_and_software_mode_is_explicit() {
+        assert_eq!(hardware_policy_override(false), None);
+        assert_eq!(
+            hardware_policy_override(true),
+            Some(webkit2gtk::HardwareAccelerationPolicy::Never)
+        );
+    }
     #[test]
     fn window_and_minimum_fit_small_and_scaled_work_areas() {
         assert_eq!(

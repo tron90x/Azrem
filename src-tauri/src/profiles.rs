@@ -17,6 +17,8 @@ mod interchange;
 pub(super) struct Launch {
     pub help: bool,
     pub version: bool,
+    pub software_rendering: bool,
+    pub diagnostics: bool,
     pub portable: bool,
     pub data_dir: Option<PathBuf>,
     pub profile: Option<String>,
@@ -30,6 +32,8 @@ impl Launch {
                 Some("--portable") => result.portable = true,
                 Some("--help" | "-h") => result.help = true,
                 Some("--version" | "-V") => result.version = true,
+                Some("--software-rendering") => result.software_rendering = true,
+                Some("--diagnostics") => result.diagnostics = true,
                 Some("--data-dir") => {
                     result.data_dir = Some(PathBuf::from(
                         arguments

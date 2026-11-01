@@ -1,5 +1,7 @@
 # 0.13.1 — Fenêtre, fermeture native et charge de fond
 
+**Réexamen ultérieur :** la [correction 0.22.2](RENDERING-0.22.2.md) sépare la sélection des codecs du rendu du WebView et retire la politique `Never` imposée par défaut à toutes les machines Linux. Ce document conserve le diagnostic et les mesures historiques 0.13.1.
+
 Ce correctif suit le signalement d’une AppImage 0.13.0 lourde graphiquement, difficile à fermer et dont la barre de titre pouvait devenir inaccessible. Le diagnostic précédent, limité au blocage noyau observé sur l’hôte, était insuffisant : un défaut de fermeture existait bien dans l’application.
 
 ## Défauts identifiés et corrections

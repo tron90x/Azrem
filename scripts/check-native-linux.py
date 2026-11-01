@@ -57,6 +57,25 @@ def click(app, name):
     time.sleep(.2)
 
 
+def rendered_client(x,y,width,height):
+    """Check real client pixels as well as AX nodes: an empty WebView may expose both."""
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk
+    Gdk.init([])
+    # Read the composited desktop crop, not the parent window's backing pixmap:
+    # accelerated WebKit child surfaces need not appear in that parent pixmap.
+    picture = Gdk.pixbuf_get_from_window(Gdk.get_default_root_window(), x, y, width, height)
+    assert picture is not None, "Native client screenshot unavailable"
+    pixels, stride, channels = picture.get_pixels(), picture.get_rowstride(), picture.get_n_channels()
+    width, height = picture.get_width(), picture.get_height()
+    # Exclude native title bar and borders; sample the WebView's central region.
+    colors = {tuple(pixels[y*stride+x*channels:y*stride+x*channels+3])
+              for y in range(height//4, 3*height//4, 4)
+              for x in range(width//4, 3*width//4, 4)}
+    assert len(colors) >= 16, f"Native WebView looks empty/uniform: {len(colors)} sampled colors"
+    return len(colors)
+
+
 def wait_control(app, name, role):
     for _ in range(60):
         try:
@@ -162,7 +181,7 @@ def command(*args):
     return subprocess.check_output(args, text=True, timeout=10)
 
 
-def run(binary, data, environment, restored=False, portable=False, scenario=None, before_close=None, close_action=None):
+def run(binary, data, environment, restored=False, portable=False, scenario=None, before_close=None, close_action=None, extra_args=()):
     # --data-dir isolates the application profile, but WebKit also has XDG
     # website/cache storage (including the pre-unlock language fallback).
     environment = {**environment, "XDG_DATA_HOME": str(data.parent / "xdg-data"),
@@ -170,6 +189,7 @@ def run(binary, data, environment, restored=False, portable=False, scenario=None
                    "XDG_CONFIG_HOME": str(data.parent / "xdg-config")}
     log_path = data.parent / ("restored.log" if restored else "initial.log")
     arguments = ["--portable"] if portable else ["--data-dir", str(data)]
+    arguments.extend(extra_args)
     with log_path.open("wb") as log:
         process = subprocess.Popen([str(binary), *arguments], stdout=log, stderr=log,
                                    env=environment, start_new_session=True)
@@ -230,6 +250,8 @@ def run(binary, data, environment, restored=False, portable=False, scenario=None
             left, right, top, bottom = map(int, re.findall(r"\d+", extents))
             assert x-left >= wx and y-top >= wy and x+w+right <= wx+ww and y+h+bottom <= wy+wh
             subprocess.run(["wmctrl", "-ia", window], check=True, timeout=10)
+            time.sleep(.3)
+            rendered_colors = rendered_client(x,y,w,h)
             if scenario:
                 scenario(app)
 
@@ -275,7 +297,11 @@ def run(binary, data, environment, restored=False, portable=False, scenario=None
                 assert json.loads(saved)["revision"] > revision_before_edit, "Edited session was not persisted before closing"
             assert "gst-plugin-scanner" not in log_path.read_text(), "Unexpected media scanner"
             report = {"native_close": True, "frame_inside_work_area": True,
-                      "client": [x, y, w, h], "restored_session": restored}
+                      "client": [x, y, w, h], "restored_session": restored,"rendered_client_sample_colors":rendered_colors}
+            if "--diagnostics" in extra_args:
+                log=log_path.read_text()
+                report["frontend_ready"]="[azrem startup] frontend-ready" in log
+                report["render_policy"]=next((line.removeprefix("[azrem startup] ") for line in log.splitlines() if line.startswith("[azrem startup] webview-hardware-policy=")),"unreported")
             if not restored:
                 report["idle_main_cpu_seconds_over_15s"] = idle_cpu
             print(json.dumps(report), flush=True)
@@ -317,6 +343,8 @@ if __name__ == "__main__":
     parser.add_argument("binary", type=Path)
     parser.add_argument("--extract", action="store_true")
     parser.add_argument("--portable", action="store_true")
+    parser.add_argument("--software-rendering",action="store_true")
+    parser.add_argument("--diagnostics",action="store_true")
     args = parser.parse_args()
     source = args.binary.resolve(strict=True)
     if args.portable and source.suffix != ".AppImage":
@@ -337,12 +365,24 @@ if __name__ == "__main__":
             data = folder / "Azrem-data"
         else:
             binary, data = source, root / "test data"
-        run(binary, data, environment, portable=args.portable)
+        extra_args=[flag for enabled,flag in [(args.software_rendering,"--software-rendering"),(args.diagnostics,"--diagnostics")] if enabled]
+        run(binary, data, environment, portable=args.portable,extra_args=extra_args)
         if args.portable:
             (data / "test-marker").write_text("preserved")
             folder.rename(root / "moved folder")
             binary, data = root / "moved folder" / source.name, root / "moved folder/Azrem-data"
-        run(binary, data, environment, restored=True, portable=args.portable)
+        run(binary, data, environment, restored=True, portable=args.portable,extra_args=extra_args)
+        if args.diagnostics:
+            for name in ["initial.log","restored.log"]:
+                log=(data.parent / name).read_text()
+                assert "[azrem startup] frontend-ready" in log,"Frontend readiness was not confirmed"
+                assert "[azrem startup] page-load=Finished" in log,"Page load did not finish"
+                if args.software_rendering:
+                    assert "dmabuf-disabled=1" in log
+                    assert "webview-hardware-policy=Never policy-source=software-override" in log
+                else:
+                    assert "policy-source=webkit-default" in log
+                    assert "software-override" not in log
         assert not (root / "unselected data").exists()
         if args.portable:
             assert (data / "test-marker").read_text() == "preserved"

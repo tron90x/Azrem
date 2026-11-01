@@ -1,5 +1,13 @@
 # Compiler Azrem avec son nom et son icône
 
+## Rendu Linux 0.22.2 — correction de la restriction globale
+
+Le [réexamen de la correction Mint/Intel](RENDERING-0.22.2.md) a retrouvé une politique `Never` imposée à tous les WebViews Linux. Le lancement normal conserve désormais la politique native WebKit ; l’ancien mode logiciel est explicite. Les protections contre la découverte des codecs i965/VA-API restent actives. Les deux modes ont passé les contrôles natifs Mint/X11, y compris capture des pixels du client, fermeture et restauration. RPM ciblé local : `target/debug/bundle/rpm/Azrem-0.22.2-1.x86_64.rpm`, SHA-256 `917405072ef88fcffc1e8e5ecb5c35726ae9fd1efae61b4883ffbb6885d498d3`. **L’utilisateur a confirmé la résolution de l’écran noir sur son poste Fedora Silverblue après le correctif 0.22.2.** Ce retour valide l’affichage sur cette machine ; ses versions précises de Fedora/WebKit et son protocole graphique n’ont pas été relevés.
+
+## Diagnostic de démarrage 0.22.1 — Fedora Silverblue
+
+Le [guide de diagnostic 0.22.1](STARTUP-0.22.1.md) décrit le signalement réel d’une fenêtre noire sous Silverblue et les nouvelles traces de chargement. Les essais utilisateur `WEBKIT_DISABLE_DMABUF_RENDERER=1` et `GDK_BACKEND=x11` sont restés sans effet ; ce lot ne déclare pas le défaut Fedora résolu. RPM de diagnostic local : `target/debug/bundle/rpm/Azrem-0.22.1-1.x86_64.rpm`, SHA-256 `3387c6f2d3962bf630f14b01da93acc7164e93cfafff623a7addc58e1e05c322`. Après installation, `azrem --diagnostics` permet de distinguer chargement de page, démarrage JavaScript et arrêt du processus WebKit. Les contrôles natifs de ce lot restent Mint/X11.
+
 ## Binaire et paquets courants 0.22.0
 
 Le [point 4, premier éditeur courriel réel](BROWSER-ROUNDCUBE-0.22.md), valide aussi ces paquets et les extensions 0.2 avec Roundcube 1.7.5 en texte brut : quatre parcours Firefox/Chromium × binaire/AppImage en extraction, approbation native, sauvegarde/relecture IMAP et déchiffrement vérifié, compteur SMTP nul. `npm run test:webmail` produit le rapport du binaire ; le même pilote accepte `--roundcube --app CHEMIN.AppImage --extract`. Les services PHP/GreenMail de test restent dans des environnements temporaires ; leurs téléchargements ne font pas partie des paquets Azrem.

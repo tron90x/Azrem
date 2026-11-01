@@ -16,3 +16,10 @@ Keywords[fr]=chiffrement;OpenPGP;GnuPG;post-quantique;confidentialité;clés;
 Keywords[kab]=awgelhen;OpenPGP;GnuPG;tabaḍnit;tisura;
 StartupNotify=true
 StartupWMClass=Azrem
+Actions=SoftwareRendering;
+
+[Desktop Action SoftwareRendering]
+Name=Graphics compatibility mode
+Name[fr]=Mode de compatibilité graphique
+Name[kab]=Askar n umṣada n uskan
+Exec=azrem --software-rendering

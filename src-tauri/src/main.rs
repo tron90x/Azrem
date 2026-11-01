@@ -30,6 +30,7 @@ mod profiles;
 mod sop_files;
 mod sop_private;
 mod sop_private_files;
+mod startup;
 mod window_geometry;
 use jobs::{BatchRequest, FileItem, Jobs, Settings};
 
@@ -1235,17 +1236,20 @@ fn main() {
         }
     };
     if launch.help {
-        println!("Azrem {}\nUsage: azrem [--data-dir PATH] [--portable] [--profile ID]\nAZREM_DATA_DIR selects a data root when no CLI location is supplied.\n--portable uses Azrem-data beside the executable or original AppImage.\n--profile selects a registered profile ID.\n--version displays the version.", env!("CARGO_PKG_VERSION"));
+        println!("Azrem {}\nUsage: azrem [--data-dir PATH] [--portable] [--profile ID] [--software-rendering] [--diagnostics]\nAZREM_DATA_DIR selects a data root when no CLI location is supplied.\n--portable uses Azrem-data beside the executable or original AppImage.\n--profile selects a registered profile ID.\n--software-rendering forces WebKit acceleration policy Never and disables DMA-BUF on Linux.\n--diagnostics prints fixed startup stages and graphics/runtime settings to stderr.\n--version displays the version.", env!("CARGO_PKG_VERSION"));
         return;
     }
     if launch.version {
         println!("Azrem {}", env!("CARGO_PKG_VERSION"));
         return;
     }
+    startup::environment(launch.software_rendering, launch.diagnostics);
+    let startup = Arc::new(startup::Startup::new(launch.diagnostics));
     #[cfg(target_os = "linux")]
     let _media_registry =
         window_geometry::media_environment().expect("Azrem private media registry");
     tauri::Builder::default()
+        .manage(startup.clone())
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
             let (base, portable) = launch.location(app.path().app_data_dir()?)?;
@@ -1286,7 +1290,8 @@ fn main() {
             app.manage(jobs);
             app.manage(extensions);
             app.manage(browser);
-            window_geometry::open(app)?;
+            window_geometry::open(app, launch.diagnostics, launch.software_rendering)?;
+            startup.watch();
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -1315,7 +1320,11 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![azrem])
+        .invoke_handler(tauri::generate_handler![
+            azrem,
+            startup::frontend_ready,
+            startup::frontend_failed
+        ])
         .run(tauri::generate_context!())
         .expect("Azrem startup failed");
 }

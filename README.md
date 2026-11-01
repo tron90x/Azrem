@@ -2,6 +2,8 @@
 
 Application de bureau Linux indépendante, inspirée des usages de **GpgFrontend**, avec deux espaces cryptographiques et une interface **français / anglais / kabyle (latin, `kab`)**.
 
+**Rendu Linux 0.22.2** : la restriction globale `HardwareAccelerationPolicy::Never`, héritée du contournement Mint/Intel i965, est retirée du lancement normal. WebKit conserve sa politique native ; le filtre de codecs GStreamer reste actif et le mode logiciel est disponible explicitement. Les deux modes passent les contrôles natifs Mint/X11 avec vérification des pixels affichés. **L’utilisateur confirme que ce correctif résout l’écran noir sur son poste Fedora Silverblue.** [Correction, comparaison et paquet 0.22.2](docs/RENDERING-0.22.2.md). L’écran de secours et les étapes de démarrage du [diagnostic 0.22.1](docs/STARTUP-0.22.1.md) sont également présents.
+
 ## Version 0.22 — actions navigateur avec approbation native
 
 Les [extensions navigateur 0.2](docs/BROWSER-ACTIONS-0.22.md) ajoutent **chiffrement, chiffrement signé, signature détachée, déchiffrement et vérification** avec GnuPG/rPGP sur les champs texte HTTP(S) pris en charge. Le bouton Azrem accorde un accès ponctuel au champ ; le texte est prévisualisé, sa transmission confirmée, puis chaque demande est approuvée dans **Azrem → Profils & sauvegardes → Intégration navigateur**. Le résultat ne remplace le champ qu’après une confirmation distincte, sans envoi de formulaire. Aucun accès permanent aux sites ; aucune phrase ni clé privée dans le navigateur.
