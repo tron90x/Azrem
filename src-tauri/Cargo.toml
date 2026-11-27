@@ -1,6 +1,6 @@
 [package]
 name = "azrem"
-version = "0.22.2"
+version = "0.23.0"
 description = "OpenPGP and distinct post-quantum desktop workspace"
 edition = "2021"
 license = "GPL-3.0-or-later"

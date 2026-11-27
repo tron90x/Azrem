@@ -20,6 +20,7 @@ mod interaction;
 mod keyserver;
 mod lifecycle;
 mod packets;
+mod smartcard;
 mod stream;
 mod trust;
 pub use advanced_keys::{
@@ -28,8 +29,12 @@ pub use advanced_keys::{
 };
 pub use browser::BrowserText;
 pub use details::{Certificate, Certification, Material, UserId};
-pub use keyserver::{Keyserver, KeyserverBatchReport, KeyserverSearch};
+pub use keyserver::{
+    Keyserver, KeyserverBatchReport, KeyserverSearch, VksAddressStatus, VksUploadReport,
+    VksVerifyReport, WkdClient, WkdPreview,
+};
 pub use lifecycle::{DeleteScope, ManagementAction, SubkeyUsage};
+pub use smartcard::{CardAction, CardSlot, CardStatus, PinTarget};
 pub use trust::{CertificationScope, OwnerTrust, TrustAction};
 
 #[derive(Debug, Clone, Serialize)]
@@ -531,11 +536,26 @@ impl Gpg {
         options: Options,
         password: Option<&str>,
     ) -> Result<Zeroizing<Vec<u8>>> {
+        let signers: Vec<String> = signer.into_iter().map(str::to_owned).collect();
+        self.encrypt_sign_many_with_options(recipients, &signers, input, options, password)
+    }
+
+    pub fn encrypt_sign_many_with_options(
+        &self,
+        recipients: &[String],
+        signers: &[String],
+        input: &[u8],
+        options: Options,
+        password: Option<&str>,
+    ) -> Result<Zeroizing<Vec<u8>>> {
         if input.len() > MAX_PLAINTEXT {
             return Err(Error::TooLarge);
         }
         if recipients.is_empty() {
             return Err(Error::Invalid("select a recipient".into()));
+        }
+        if signers.len() > 16 {
+            return Err(Error::Invalid("select at most 16 signers".into()));
         }
         let mut args = vec!["--trust-model", "always"];
         if options.armor {
@@ -545,9 +565,15 @@ impl Gpg {
             validate_fingerprint(recipient)?;
             args.extend(["--recipient", recipient]);
         }
-        if let Some(signer) = signer {
+        let mut seen = std::collections::BTreeSet::new();
+        for signer in signers {
             validate_fingerprint(signer)?;
-            args.extend(["--local-user", signer, "--sign"]);
+            if seen.insert(signer.to_ascii_uppercase()) {
+                args.extend(["--local-user", signer.as_str()]);
+            }
+        }
+        if !seen.is_empty() {
+            args.push("--sign");
         }
         args.push("--encrypt");
         let output = self.execute(&args, input, password)?;
@@ -594,16 +620,35 @@ impl Gpg {
         options: Options,
         password: Option<&str>,
     ) -> Result<Zeroizing<Vec<u8>>> {
+        self.sign_many_with_options(&[fingerprint.to_owned()], input, options, password)
+    }
+
+    pub fn sign_many_with_options(
+        &self,
+        signers: &[String],
+        input: &[u8],
+        options: Options,
+        password: Option<&str>,
+    ) -> Result<Zeroizing<Vec<u8>>> {
         if input.len() > MAX_PLAINTEXT {
             return Err(Error::TooLarge);
         }
-        validate_fingerprint(fingerprint)?;
+        if signers.is_empty() || signers.len() > 16 {
+            return Err(Error::Invalid("select between 1 and 16 signers".into()));
+        }
         if matches!(options.signature_mode, SignatureMode::Clear)
             && std::str::from_utf8(input).is_err()
         {
             return Err(Error::Invalid("clear signatures require UTF-8 text".into()));
         }
-        let mut args = vec!["--local-user", fingerprint];
+        let mut args = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for fingerprint in signers {
+            validate_fingerprint(fingerprint)?;
+            if seen.insert(fingerprint.to_ascii_uppercase()) {
+                args.extend(["--local-user", fingerprint.as_str()]);
+            }
+        }
         if options.armor {
             args.push("--armor");
         }
@@ -1225,6 +1270,95 @@ mod tests {
             .is_err());
         assert!(recipient.verify(b"modified", &signature).is_err());
         assert!(gpg.export_public("--bad-option").is_err());
+        let _ = Command::new("gpgconf")
+            .args(["--homedir"])
+            .arg(gpg.home())
+            .args(["--kill", "gpg-agent"])
+            .status();
+    }
+
+    #[test]
+    fn multi_signer_detached_embedded_clear_and_encrypt_sign_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let gpg = Gpg::new(dir.path().join("gpg")).unwrap();
+        let password = "multi-signer-passphrase-2026";
+        gpg.generate("Alice", "alice@example.invalid", password, Profile::Curve25519)
+            .unwrap();
+        gpg.generate("Bob", "bob@example.invalid", password, Profile::Curve25519)
+            .unwrap();
+        let keys = gpg.keys().unwrap();
+        let alice = keys
+            .iter()
+            .find(|k| k.label.contains("Alice"))
+            .unwrap()
+            .fingerprint
+            .clone();
+        let bob = keys
+            .iter()
+            .find(|k| k.label.contains("Bob"))
+            .unwrap()
+            .fingerprint
+            .clone();
+        let signers = vec![alice.clone(), bob.clone(), alice.clone()];
+        let message = b"co-signed multi-party document\n";
+
+        // Detached multi-signature
+        let detached = gpg
+            .sign_many_with_options(
+                &signers,
+                message,
+                Options {
+                    armor: true,
+                    signature_mode: SignatureMode::Detached,
+                },
+                Some(password),
+            )
+            .unwrap();
+        let verified = gpg.verify_report(message, Some(&detached), None).unwrap();
+        assert!(verified.report.all_valid);
+        assert_eq!(verified.report.signatures.len(), 2);
+        let found: std::collections::BTreeSet<_> = verified
+            .report
+            .signatures
+            .iter()
+            .filter_map(|s| s.primary_fingerprint.clone())
+            .collect();
+        assert!(found.contains(&alice) && found.contains(&bob));
+
+        // Embedded multi-signature
+        let embedded = gpg
+            .sign_many_with_options(
+                &signers,
+                message,
+                Options {
+                    armor: true,
+                    signature_mode: SignatureMode::Embedded,
+                },
+                Some(password),
+            )
+            .unwrap();
+        let verified_emb = gpg.verify_report(&embedded, None, None).unwrap();
+        assert!(verified_emb.report.all_valid);
+        assert_eq!(verified_emb.report.signatures.len(), 2);
+
+        // Encrypt + multi-sign
+        let encrypted = gpg
+            .encrypt_sign_many_with_options(
+                std::slice::from_ref(&alice),
+                &signers,
+                message,
+                Options {
+                    armor: true,
+                    signature_mode: SignatureMode::Embedded,
+                },
+                Some(password),
+            )
+            .unwrap();
+        let dec = gpg.decrypt_verify(&encrypted, None, Some(password)).unwrap();
+        assert_eq!(dec.data.as_slice(), message);
+        assert!(dec.report.all_valid);
+        assert_eq!(dec.report.signatures.len(), 2);
+
         let _ = Command::new("gpgconf")
             .args(["--homedir"])
             .arg(gpg.home())

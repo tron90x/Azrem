@@ -1,6 +1,6 @@
 [package]
 name = "azrem-browser-bridge"
-version = "0.22.0"
+version = "0.23.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "Restricted local Azrem browser bridge and Native Messaging connector"

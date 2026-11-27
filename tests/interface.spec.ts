@@ -922,7 +922,7 @@ async function mockKeyservers(page: Page) {
     const invoke = globals.__TAURI_INTERNALS__.invoke;
     globals.__TAURI_INTERNALS__.invoke = async (command, args) => {
       const request = args.request;
-      if (!request.kind.startsWith("keyserver_")) return invoke(command, args);
+      if (!/^(keyserver_|wkd_|vks_)/.test(request.kind)) return invoke(command, args);
       globals.requests.push(structuredClone(request));
       const state = await invoke(command, { request: { kind: "bootstrap" } });
       const remote = "E".repeat(40);
@@ -937,6 +937,10 @@ async function mockKeyservers(page: Page) {
       }
       const refresh = request.kind === "keyserver_refresh";
       if (refresh) state.openpgp[1].revoked = true;
+      if (request.kind === "wkd_preview") return { email: request.email, method: "advanced", url: "https://openpgpkey.example.invalid/.well-known/openpgp/hu/example.invalid/hash", certificate: { primary: { fingerprint: "D".repeat(40), key_id: "D".repeat(16), algorithm: "ed25519", bits: 255, created_at: 1700000000, expires_at: null, revoked: false, expired: false, secret: false, capabilities: ["C", "S"] }, user_ids: [{ label: "WKD <script>x</script> <wkd@example.invalid>", hash: "H1", revoked: false, expired: false, attribute: false, certifications: [] }], subkeys: [], owner_trust: "-" } };
+      if (request.kind === "wkd_import") { state.openpgp = [...state.openpgp, { fingerprint: request.fingerprint, label: "WKD <wkd@example.invalid>", secret: false, encrypt: true, sign: false, revoked: false, expired: false, owner_trust: "-" }]; return { ...state, import_report: { imported: 1, unchanged: 0, secret_imported: 0 } }; }
+      if (request.kind === "vks_upload") return { server: request.server, fingerprint: request.fingerprint, token: "vks-tok-1", statuses: [{ address: "alice@example.invalid", status: "unpublished" }, { address: "pub@example.invalid", status: "published" }] };
+      if (request.kind === "vks_request_verify") return { server: request.server, fingerprint: "A".repeat(40), statuses: [{ address: "alice@example.invalid", status: "pending" }, { address: "pub@example.invalid", status: "published" }] };
       return { ...state, keyserver_report: { server: request.server, operation: refresh ? "refresh" : "publish", items: request.fingerprints.map((fingerprint: string, index: number) => ({
         fingerprint, success: !refresh || !index, import_report: refresh && !index ? { imported: 0, unchanged: 1, secret_imported: 0, new_user_ids: 1, new_revocations: 1 } : null,
         error: refresh && index ? "HTTP 503 <script>untrusted</script>" : null,
@@ -999,6 +1003,125 @@ test("keyserver publication is explicit and refresh failures retain a per-key re
   await expect(page.locator("#keyserver-report")).toContainText("1 / 0 / 0 / 1");
   await page.locator('[data-page="identities"]').click();
   await expect(page.locator(".key-card").last()).toContainText("Clé révoquée");
+});
+
+test("WKD previews and imports by verified fingerprint, and VKS uploads and requests email verification", async ({ page }) => {
+  await mockKeyservers(page);
+  await page.goto("/");
+  await page.locator('[data-page="keyservers"]').click();
+  await page.locator("#wkd-email").fill("wkd@example.invalid");
+  await page.locator("#wkd-search-form button").click();
+  await expect(page.locator(".wkd-fingerprint")).toHaveText("D".repeat(40));
+  await expect(page.locator("#wkd-preview")).toContainText("advanced");
+  await expect(page.locator("#wkd-preview")).toContainText("WKD <script>x</script>");
+  await expect(page.locator("#wkd-preview script")).toHaveCount(0);
+  await expect(page.locator("#wkd-preview svg.fingerprint-qr")).toBeVisible();
+  await expect(page.locator("#wkd-preview .fingerprint-block")).toHaveCount(10);
+  await expect(page.locator("#wkd-preview .fingerprint-randomart")).toContainText("+-----------------+");
+  await page.locator("#wkd-fp-compare").fill(`openpgp4fpr:${"dddd ".repeat(10)}`);
+  await expect(page.locator("#wkd-preview .fingerprint-compare-status")).toContainText("Empreinte identique");
+  await page.locator("#wkd-fp-compare").fill("0".repeat(40));
+  await expect(page.locator("#wkd-preview .fingerprint-compare-status")).toContainText("Empreinte différente");
+  await page.locator("#wkd-email").fill("other@example.invalid");
+  await expect(page.locator("#wkd-import")).toHaveCount(0);
+  await page.locator("#wkd-email").fill("wkd@example.invalid");
+  await page.locator("#wkd-search-form button").click();
+  await page.locator("#wkd-import").click();
+  await expect(page.locator("#status")).toContainText("1 / 0 / 0");
+  await expect(page.locator(".keyserver-local-key")).toHaveCount(3);
+  await page.locator("#keyserver-url").fill("https://keys.openpgp.org");
+  await page.locator(".keyserver-local-key").first().check();
+  await page.locator("#vks-upload").click();
+  await expect(page.locator(".vks-fingerprint")).toHaveText("A".repeat(40));
+  await expect(page.locator("#vks-report")).toContainText("Non publiée");
+  await expect(page.locator("#vks-report")).toContainText("Publiée");
+  await page.locator("#vks-verify-form button").click();
+  await expect(page.locator("#vks-report")).toContainText("En attente de validation");
+  await expect(page.locator("#status")).toContainText("Demande de vérification envoyée");
+});
+
+test("smartcard detection is explicit, escapes metadata, and requires confirmation before key transfer", async ({ page }) => {
+  await mockKeyservers(page);
+  await page.addInitScript(() => {
+    const globals = window as unknown as { requests: Record<string, any>[]; __TAURI_INTERNALS__: { invoke: (command: string, args: { request: Record<string, any> }) => Promise<any> } };
+    const invoke = globals.__TAURI_INTERNALS__.invoke;
+    globals.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      const request = args.request;
+      if (request.kind !== "smartcard") return invoke(command, args);
+      globals.requests.push(structuredClone(request));
+      const card_status = {
+        present: true, reader: "Yubico YubiKey 5", serial: "D2760001240103040006123456780000",
+        application_type: "OPENPGP", application_version: "0304", manufacturer: "Yubico",
+        cardholder_name: "Jane <script>xss</script>", language: "fr", url: "https://example.invalid/jane.asc",
+        login: "jane", force_signature_pin: true, pin_retries: [3, 0, 3], signature_counter: 12,
+        slots: [
+          { slot: 1, role: "sign", fingerprint: request.operation.op === "key_to_card" ? request.operation.subkey_fingerprint : null, created_at: 1700000000, keygrip: null, attributes: "22 ed25519" },
+          { slot: 2, role: "encrypt", fingerprint: null, created_at: null, keygrip: null, attributes: "18 cv25519" },
+          { slot: 3, role: "authenticate", fingerprint: null, created_at: null, keygrip: null, attributes: "22 ed25519" },
+        ],
+        message: null,
+      };
+      if (request.operation.op === "key_to_card" || request.operation.op === "fetch_public_key") {
+        const state = await invoke(command, { request: { kind: "bootstrap" } });
+        return { ...state, card_status };
+      }
+      return { card_status };
+    };
+  });
+  await page.goto("/");
+  await page.locator('[data-page="identities"]').click();
+  const scRequests = () => page.evaluate(() => (window as unknown as { requests: Record<string, unknown>[] }).requests.filter(r => r.kind === "smartcard"));
+  await expect.poll(scRequests).toHaveLength(0);
+  await page.locator("#smartcard-detect").click();
+  await expect(page.locator("#smartcard-panel")).toContainText("Yubico");
+  await expect(page.locator("#smartcard-panel")).toContainText("Jane <script>xss</script>");
+  await expect(page.locator("#smartcard-panel script")).toHaveCount(0);
+  await expect(page.locator("[data-card-slot]")).toHaveCount(3);
+  await page.locator("[data-select-key]").first().click();
+  await expect(page.locator("#smartcard-transfer-form button")).toBeVisible();
+  await page.locator("#smartcard-transfer-form button").click();
+  await expect(page.locator("#status")).toContainText("Cochez la confirmation");
+  await expect.poll(scRequests).toHaveLength(1);
+  await page.locator("#smartcard-transfer-confirm").check();
+  await page.locator("#smartcard-transfer-form button").click();
+  await expect.poll(scRequests).toHaveLength(2);
+  await expect(page.locator('[data-card-slot="1"]')).toContainText("A".repeat(40));
+  await page.locator('[data-smartcard-pin="user"]').click();
+  await expect.poll(scRequests).toHaveLength(3);
+});
+
+test("Web of Trust graph visualizes verified third-party certification chains and escapes labels", async ({ page }) => {
+  await mockKeyservers(page);
+  await page.addInitScript(() => {
+    const globals = window as unknown as { __TAURI_INTERNALS__: { invoke: (command: string, args: { request: Record<string, any> }) => Promise<any> } };
+    const invoke = globals.__TAURI_INTERNALS__.invoke;
+    globals.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      const request = args.request;
+      if (request.kind === "key_details") {
+        const base = await invoke(command, args);
+        return {
+          ...base,
+          certifications_checked: true,
+          primary: { ...base.primary, validity: "f" },
+          user_ids: [{
+            ...base.user_ids[0],
+            certifications: [
+              { signer_key_id: "BBBBBBBBBBBBBBBB", signer_fingerprint: "B".repeat(40), identity: "Certifier <script>bad</script>", created_at: 1700000000, expires_at: null, signature_class: "13x", checked: true, validity: "!", revoked: false, revocation: false },
+            ],
+          }],
+        };
+      }
+      return invoke(command, args);
+    };
+  });
+  await page.goto("/");
+  await page.locator('[data-page="identities"]').click();
+  await page.locator("[data-select-key]").first().click();
+  await expect(page.locator("#wot-graph")).toBeVisible();
+  await expect(page.locator("#wot-graph svg.wot-svg")).toBeVisible();
+  await expect(page.locator("#wot-graph .wot-path-item")).toHaveCount(1);
+  await expect(page.locator("#wot-graph")).toContainText("Validité complète");
+  await expect(page.locator("#wot-graph script")).toHaveCount(0);
 });
 
 test("recipient groups stay selected across searches and missing selected groups block encryption", async ({ page }) => {

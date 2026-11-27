@@ -142,7 +142,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "azrem"
-version = "0.22.2"
+version = "0.23.0"
 dependencies = [
  "azrem-browser-bridge",
  "azrem-core",
@@ -162,7 +162,7 @@ dependencies = [
 
 [[package]]
 name = "azrem-browser-bridge"
-version = "0.22.0"
+version = "0.23.0"
 dependencies = [
  "libc",
  "rand 0.8.8",
@@ -176,7 +176,7 @@ dependencies = [
 
 [[package]]
 name = "azrem-core"
-version = "0.22.0"
+version = "0.23.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",

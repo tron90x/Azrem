@@ -11,10 +11,12 @@ import { catalogs, type Language } from "./i18n";
 import { previewProfiles, parameterText, profileText, type KeyParameter, type GenerationProfile } from "./keys";
 import { verificationHtml, type VerificationReport } from "./verification";
 import { keyManagementHtml, type Certificate } from "./key-management";
+import { smartcardHtml, type CardStatus } from "./smartcard";
+import { wireFingerprintComparison } from "./fingerprint-visual";
 import { trustManagementHtml } from "./trust-management";
 import { emptyFilter, filteredKeys, keyFilterHtml, trustOptions, type Key, type KeyFilter } from "./key-list";
 import { emptyOrganization, organizationHtml, safeColor, type Organization, type GroupState, type Member } from "./organization";
-import { initialKeyserverState, keyserversHtml, type SearchResult, type ServerReport } from "./keyservers";
+import { initialKeyserverState, keyserversHtml, type SearchResult, type ServerReport, type VksUploadResult, type VksVerifyResult, type WkdPreviewResult } from "./keyservers";
 import { baseName, fileJobHtml, fileQueueHtml, fileSuffix, jobActive, type FileItem, type JobSnapshot } from "./file-jobs";
 import { documentBarHtml, documentTitle, newDocument as blankDocument, advanceDocumentSequence, type EditorDocument } from "./documents";
 import { attachmentSaveName, effectiveMailHeaders, mailHtml, opaqueView, type Eml, type MimeView, type MailOptions, type Headers, type Attachment } from "./mail-editor";
@@ -60,7 +62,7 @@ type Mode = "openpgp" | "pq";
 type Action = "encrypt" | "decrypt" | "sign" | "verify" | "encrypt_sign" | "decrypt_verify" | "encrypt_symmetric";
 type FileAction = Action | "archive_create" | "archive_extract";
 type SignatureMode = "detached" | "embedded" | "clear";
-type Snapshot = { advanced_key_algorithms?: KeyAlgorithm[]; generation_report?: GenerationOutcome; key_batch_report?: KeyBatchReport; openpgp: Key[]; pq: Key[]; unlocked: string | null; gpg_version: string; engine_error: string; generation_profiles?: Record<Mode, GenerationProfile[]>; import_report?: { imported: number; unchanged: number; secret_imported: number } | null; details?: Certificate | null; managed_fingerprint?: string; key_management?: { passphrase_change: boolean }; organization?: Organization; group_states?: GroupState[]; keyserver_report?: ServerReport; workspace?: Workspace; created_profile?: string; restored_profile?: string };
+type Snapshot = { advanced_key_algorithms?: KeyAlgorithm[]; generation_report?: GenerationOutcome; key_batch_report?: KeyBatchReport; openpgp: Key[]; pq: Key[]; unlocked: string | null; gpg_version: string; engine_error: string; generation_profiles?: Record<Mode, GenerationProfile[]>; import_report?: { imported: number; unchanged: number; secret_imported: number } | null; details?: Certificate | null; managed_fingerprint?: string; key_management?: { passphrase_change: boolean }; organization?: Organization; group_states?: GroupState[]; keyserver_report?: ServerReport; card_status?: CardStatus; workspace?: Workspace; created_profile?: string; restored_profile?: string };
 type Operation = { action?:string;output?: string; verified?: boolean; fingerprint?: string; path?: string; written?: boolean; verification?: VerificationReport | null; pq?: boolean };
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
@@ -87,11 +89,13 @@ let packagePreview:{digest:string;keys:Key[]}|null=null;
 let browserStatus:BrowserBridgeStatus|null=null,browserDraft:BrowserBridgeDraft|null=null,browserWorking=false;
 let recipients: string[] = [];
 let recipientGroups: string[] = [];
+let extraSigners: string[] = [];
 let markedKeys: string[] = [];
 let keyFilter: KeyFilter = emptyFilter();
 let editingGroup = "";
 let editingCategory = "";
 const keyserverState = initialKeyserverState();
+let cardStatus: CardStatus | null = null;
 let profileParent: string | null = null;
 let backupPath = "";
 let backupPreview: BackupSummary | null = null;
@@ -180,8 +184,13 @@ function pgpOptions() {
   if (nativeEditor()) return `<p class="small">${m.editorNativeHelp}</p><label class="checkbox-label"><input id="editor-require-pq" type="checkbox" ${activeDocument().requirePq ? "checked" : ""} ${busy ? "disabled" : ""}>${m.engineRequirePq}</label><p class="small">${m.enginePqHelp}</p><label for="editor-private-key">${m.editorPrivateKey}</label><select id="editor-private-key" ${busy ? "disabled" : ""}>${options(activeDocument().privateKey, keys().filter(key => key.secret && key.encrypt))}</select><label for="operation-password">${m.enginePassword}</label><input id="operation-password" type="password" autocomplete="off" ${busy ? "disabled" : ""}>`;
   if (activeDocument().kind === "mail" && tab === "text") return `<label for="operation-password">${m.passwordOptional}</label><input id="operation-password" type="password" autocomplete="off" ${busy ? "disabled" : ""}>`;
   if (activeDocument().im) return `<label for="operation-password">${m.passwordOptional}</label><input id="operation-password" type="password" autocomplete="off" ${busy ? "disabled" : ""}>`;
+  const signingKeys = keys().filter(k => k.secret && k.sign);
+  const coSignersHtml = signingKeys.length > 1
+    ? `<label>${m.extraSigners}</label><div class="metadata-members">${signingKeys.map(k => `<label class="metadata-member"><input class="extra-signer-check" type="checkbox" value="${escape(k.fingerprint)}" ${extraSigners.includes(k.fingerprint) ? "checked" : ""} ${busy ? "disabled" : ""}><span>${escape(k.label)}<code>${escape(k.fingerprint.slice(-16))}</code></span></label>`).join("")}</div>`
+    : "";
   return `<details id="pgp-options" class="pgp-options" ${pgpOptionsOpen ? "open" : ""}><summary>${m.pgpOptions}</summary>
     <label for="signature-mode">${m.signatureType}</label><select id="signature-mode" ${busy ? "disabled" : ""}>${(["detached", "embedded", "clear"] as const).map(value => `<option value="${value}" ${signatureMode === value ? "selected" : ""}>${value === "clear" ? m.clearSignature : m[value]}</option>`).join("")}</select>
+    ${coSignersHtml}
     <label class="checkbox-label"><input id="armor-output" type="checkbox" ${fileArmor ? "checked" : ""} ${busy ? "disabled" : ""}>${m.armorOutput}</label>
     <label for="operation-password">${m.passwordOptional}</label><input id="operation-password" type="password" autocomplete="off" ${busy ? "disabled" : ""}>
     <label for="symmetric-confirm">${m.symmetricConfirm}</label><input id="symmetric-confirm" type="password" autocomplete="off" ${busy ? "disabled" : ""}><p class="small">${m.symmetricPasswordHint}</p></details>`;
@@ -237,7 +246,7 @@ function workspace() {
     <div class="notice ${mode === "pq" ? "quantum" : ""}">${mode === "pq" ? m.pqNotice : nativeEditor() ? escape(editorEngineLabel()) : m.pgpNotice}</div>
     <div class="workspace-grid"><section class="panel key-panel"><div class="panel-heading"><h2>${m.recipients}</h2><span class="count">${visibleKeys().length}/${keys().length}</span></div>
       ${keyFilterHtml(keyFilter, categories(), m, mode === "openpgp" && !nativeEditor(), busy)}
-      <div class="recipient-list">${visibleKeys().filter(k => k.encrypt).map(k => `<label class="recipient"><input class="recipient-check" type="${mode === "pq" ? "radio" : "checkbox"}" name="recipient" value="${k.fingerprint}" ${recipients.includes(k.fingerprint) ? "checked" : ""} ${busy ? "disabled" : ""}><span><strong>${escape(k.label)}</strong><code title="${k.fingerprint}">${k.fingerprint.slice(0, 16)}…</code></span></label>`).join("")}${visibleGroups().map(g => { const state = groupStates().find(s => s.id === g.id); return `<label class="recipient recipient-group"><input class="group-check" type="checkbox" value="${g.id}" ${recipientGroups.includes(g.id) ? "checked" : ""} ${busy || !state?.enabled && !recipientGroups.includes(g.id) ? "disabled" : ""}><span><strong>${escape(g.name)}</strong><small>${state?.enabled ? `${m.groupRecipients}: ${state.fingerprints.length}` : m.groupDisabled}</small></span></label>`; }).join("")}${!visibleKeys().some(k => k.encrypt) && !visibleGroups().length ? `<p class="empty">${keys().length ? m.noKeyMatches : m.noKeys}</p>` : ""}</div><div id="recipient-summary" class="recipient-summary">${selectionHtml()}</div>
+      <div class="recipient-list">${visibleKeys().filter(k => k.encrypt).map(k => `<label class="recipient"><input class="recipient-check" type="checkbox" name="recipient" value="${k.fingerprint}" ${recipients.includes(k.fingerprint) ? "checked" : ""} ${busy ? "disabled" : ""}><span><strong>${escape(k.label)}</strong><code title="${k.fingerprint}">${k.fingerprint.slice(0, 16)}…</code></span></label>`).join("")}${visibleGroups().map(g => { const state = groupStates().find(s => s.id === g.id); return `<label class="recipient recipient-group"><input class="group-check" type="checkbox" value="${g.id}" ${recipientGroups.includes(g.id) ? "checked" : ""} ${busy || !state?.enabled && !recipientGroups.includes(g.id) ? "disabled" : ""}><span><strong>${escape(g.name)}</strong><small>${state?.enabled ? `${m.groupRecipients}: ${state.fingerprints.length}` : m.groupDisabled}</small></span></label>`; }).join("")}${!visibleKeys().some(k => k.encrypt) && !visibleGroups().length ? `<p class="empty">${keys().length ? m.noKeyMatches : m.noKeys}</p>` : ""}</div><div id="recipient-summary" class="recipient-summary">${selectionHtml()}</div>
       <div class="divider"></div><label for="signer">${mode === "openpgp" ? m.expectedSigner : m.signer}</label><select id="signer" ${busy ? "disabled" : ""}>${options(signer, mode === "openpgp" ? keys() : keys().filter(k => k.sign))}</select>
       ${mode === "pq" ? `<div class="session-indicator ${snapshot.unlocked ? "active" : ""}"><span class="dot"></span>${snapshot.unlocked ? m.unlocked : m.locked}</div>` : `<p class="small">${escape(nativeEditor() ? engineState.catalog?.rpgp.version || "rPGP" : snapshot.gpg_version || "GnuPG")}</p>`}
       <button class="quiet" id="go-keys" ${busy ? "disabled" : ""}>${nativeEditor() ? m.editorNativeKeys : m.identities} ↗</button>
@@ -270,7 +279,7 @@ function identities() {
         <div class="actions"><button id="export-key" class="secondary" ${disabled()}>${m.exportKey}</button><button id="export-file" class="secondary" ${disabled()}>${m.exportSave}</button><button id="backup-key" class="secondary" ${disabled()}>${mode === "pq" ? m.backupKey : m.exportPrivate}</button></div>
         ${mode === "pq" ? `<div class="unlock-row"><label for="unlock-password">${m.password}</label><input id="unlock-password" type="password" autocomplete="off"><button id="unlock" class="secondary" ${disabled()}>${m.unlock}</button><button id="lock" class="quiet" ${disabled()}>${m.lock}</button></div><p class="session-indicator ${snapshot.unlocked ? "active" : ""}">${snapshot.unlocked ? `${m.unlocked} · ${snapshot.unlocked.slice(0, 16)}…` : m.locked}</p>` : ""}
         <label for="key-output">${m.output}</label><textarea id="key-output" class="mono result" rows="5" readonly>${escape(keyOutput)}</textarea>` : `<p class="empty">${m.noKeys}</p>`}
-    </section>${mode === "openpgp" ? keyBatchReportHtml(advancedKeyState.batch,m) + keyManagementHtml(selectedDetails, m, language, desktop && !busy, snapshot.key_management?.passphrase_change !== false, keyArmor, profiles()) + trustManagementHtml(selectedDetails, keys(), m, desktop && !busy) : ""}`;
+    </section>${mode === "openpgp" ? keyBatchReportHtml(advancedKeyState.batch,m) + keyManagementHtml(selectedDetails, m, language, desktop && !busy, snapshot.key_management?.passphrase_change !== false, keyArmor, profiles()) + trustManagementHtml(selectedDetails, keys(), m, desktop && !busy) + smartcardHtml(cardStatus, selectedDetails, m, language, desktop && !busy) : ""}`;
 }
 
 function roadmap() {
@@ -547,10 +556,10 @@ function adoptSnapshot(next: Snapshot & {application?:ApplicationStatus}) {
 function resetProfileEditor() {
   const document = newDocument("openpgp"); documents.splice(0, documents.length, document); activeDocumentId = document.id;
   lastDocument.openpgp = document.id; delete lastDocument.pq; mode = "openpgp"; tab = "text";
-  input = ""; output = ""; signature = ""; verification = null; keyOutput = ""; signer = ""; recipients = []; recipientGroups = [];
+  input = ""; output = ""; signature = ""; verification = null; keyOutput = ""; signer = ""; recipients = []; recipientGroups = []; extraSigners = [];
   selected = ""; selectedDetails = null; markedKeys = []; keyFilter = emptyFilter(); editingGroup = ""; editingCategory = "";
   fileQueue = []; fileDirectories = []; fileSourceRoots = []; archiveGzip = true; outputFolder = ""; fileJob = null; fileJobError = ""; recoveredFileJob = false; fileOperation = "encrypt"; signatureMode = "detached";
-  backupPath = ""; backupPreview = null; backupReport = null; profileParent = null; Object.assign(keyserverState, initialKeyserverState());
+  backupPath = ""; backupPreview = null; backupReport = null; profileParent = null; Object.assign(keyserverState, initialKeyserverState()); cardStatus = null;
   Object.assign(engineState, newEngineState());
   extensionTask=null;
   Object.assign(advancedKeyState, newAdvancedKeyState());
@@ -1020,8 +1029,68 @@ async function applyGroupTrust() {
 }
 
 function clearKeyserverResults() {
-  keyserverState.results = null; keyserverState.preview = null; keyserverState.report = null;
-  for (const id of ["keyserver-results", "keyserver-preview", "keyserver-report"]) document.getElementById(id)?.replaceChildren();
+  keyserverState.results = null; keyserverState.preview = null; keyserverState.report = null; keyserverState.vksUpload = null; keyserverState.vksVerify = null;
+  for (const id of ["keyserver-results", "keyserver-preview", "keyserver-report", "vks-report"]) document.getElementById(id)?.replaceChildren();
+}
+
+function clearWkdPreview() {
+  keyserverState.wkdPreview = null;
+  document.getElementById("wkd-preview")?.replaceChildren();
+}
+
+async function searchWkd() {
+  const email = keyserverState.wkdEmail.trim();
+  if (!email.includes("@") || email.length < 3) { setStatus("error", t().wkdEmptyEmail); return; }
+  clearWkdPreview();
+  const result = await request<WkdPreviewResult>({ kind: "wkd_preview", email });
+  if (result) keyserverState.wkdPreview = result;
+  render();
+}
+
+async function importWkd() {
+  if (mode !== "openpgp" || !keyserverState.wkdPreview) return;
+  const { email, certificate } = keyserverState.wkdPreview;
+  const next = await request<Snapshot>({ kind: "wkd_import", email, fingerprint: certificate.primary.fingerprint });
+  if (next) {
+    adoptSnapshot(next);
+    keyserverState.wkdPreview = null;
+    setStatus("done", `${t().importSummary}: ${next.import_report?.imported || 0} / ${next.import_report?.unchanged || 0} / ${next.import_report?.secret_imported || 0}`);
+  } else await resyncAfterManagementFailure();
+  render();
+}
+
+async function uploadVks() {
+  if (mode !== "openpgp") return;
+  if (markedKeys.length !== 1) { setStatus("error", t().vksNeedOneKey); return; }
+  keyserverState.vksUpload = null; keyserverState.vksVerify = null;
+  const result = await request<VksUploadResult>({ kind: "vks_upload", server: keyserverState.server, fingerprint: markedKeys[0] });
+  if (result) { keyserverState.vksUpload = result; setStatus("done", t().ksDone); }
+  render();
+}
+
+async function runSmartcard(operation: Record<string, unknown>, refreshKeyring = false) {
+  if (mode !== "openpgp") return;
+  const result = await request<Snapshot & { card_status?: CardStatus }>({ kind: "smartcard", operation });
+  if (result) {
+    if (result.card_status) cardStatus = result.card_status;
+    if (refreshKeyring && result.openpgp) {
+      adoptSnapshot(result);
+      if (selected) {
+        try { selectedDetails = await invoke<Certificate>("azrem", { request: { kind: "key_details", fingerprint: selected } }); } catch { selectedDetails = null; }
+      }
+    }
+    if (operation.op !== "status") setStatus("done", t().scDone);
+  }
+  render();
+}
+
+async function verifyVks() {
+  if (mode !== "openpgp" || !keyserverState.vksUpload) return;
+  const addresses = selectedValues(".vks-verify-address");
+  if (!addresses.length) { setStatus("error", t().vksNeedAddresses); return; }
+  const result = await request<VksVerifyResult>({ kind: "vks_request_verify", server: keyserverState.vksUpload.server, token: keyserverState.vksUpload.token, addresses, locale: language });
+  if (result) { keyserverState.vksVerify = result; setStatus("done", t().vksVerifySent); }
+  render();
 }
 
 async function searchKeyserver() {
@@ -1257,7 +1326,7 @@ async function textAction(action: Action) {
   markDocumentDirty();
   const result = await request<Operation>(nativeEditor()
     ? { kind: "engines", operation: { op: "text", settings: { engine: "rpgp", action, recipients: [...recipients], private_key: ["sign", "encrypt_sign"].includes(action) ? signer : activeDocument().privateKey, expected: signer, armor: true, require_pq: activeDocument().requirePq }, input, signature, password, im, im_phrase } }
-    : { kind: "text", mode, action, input, signature, recipients, groups: recipientGroups, signer, password, options: { armor: true, signature_mode: signatureMode }, im, im_phrase });
+    : { kind: "text", mode, action, input, signature, recipients, groups: recipientGroups, signer, ...(mode === "openpgp" && extraSigners.length && ["sign", "encrypt_sign"].includes(action) ? { signers: [...new Set([signer, ...extraSigners].filter(Boolean))] } : {}), password, options: { armor: true, signature_mode: signatureMode }, im, im_phrase });
   if (result) {
     output = result.output || "";
     if (action === "sign" && (mode === "pq" || signatureMode === "detached")) signature = output;
@@ -1393,7 +1462,7 @@ async function fileAction() {
   if (action !== "verify" && fileQueue.some(file => !file.destination)) { setStatus("error", t().batchNeedDestination); return; }
   if (detachedFileVerification() && fileQueue.some(file => !file.signature)) { setStatus("error", t().batchNeedSignature); return; }
   const password = archiveTask() ? null : operationPassword(action as Action); if (password === false) return;
-  const batch = { operation: { ...(providerDocument()?{provider:{id:sopId(activeDocument()),binding:activeDocument().providerBinding,require_pq:activeDocument().requirePq}}:{}),task: archiveTask() ? action : "crypto", mode, action: archiveTask() ? "encrypt" : action, recipients: archiveTask() ? [] : [...recipients], groups: archiveTask() ? [] : [...recipientGroups], signer: archiveTask() ? "" : signer, options: { armor: fileArmor, signature_mode: signatureMode } }, files: fileQueue.map(file => ({ source: file.source, destination: action === "verify" ? null : file.destination, signature: detachedFileVerification() ? file.signature : null })), password, output_root: fileDirectories.length ? outputFolder || null : null, directories: fileOperation === "verify" ? [] : [...fileDirectories], source_roots: [...fileSourceRoots] };
+  const batch = { operation: { ...(providerDocument()?{provider:{id:sopId(activeDocument()),binding:activeDocument().providerBinding,require_pq:activeDocument().requirePq}}:{}),task: archiveTask() ? action : "crypto", mode, action: archiveTask() ? "encrypt" : action, recipients: archiveTask() ? [] : [...recipients], groups: archiveTask() ? [] : [...recipientGroups], signer: archiveTask() ? "" : signer, ...(mode === "openpgp" && !archiveTask() && extraSigners.length && ["sign", "encrypt_sign"].includes(action) ? { signers: [...new Set([signer, ...extraSigners].filter(Boolean))] } : {}), options: { armor: fileArmor, signature_mode: signatureMode } }, files: fileQueue.map(file => ({ source: file.source, destination: action === "verify" ? null : file.destination, signature: detachedFileVerification() ? file.signature : null })), password, output_root: fileDirectories.length ? outputFolder || null : null, directories: fileOperation === "verify" ? [] : [...fileDirectories], source_roots: [...fileSourceRoots] };
   if(archiveTask())delete batch.operation.provider;
   if(providerDocument()&&!archiveTask()){
     if(!["encrypt","verify"].includes(action))Object.assign(batch.operation.provider!,{private_key:["sign","encrypt_sign"].includes(action)?signer:activeDocument().privateKey});
@@ -1701,6 +1770,44 @@ function bind() {
   on("keyserver-import", "click", () => { void mutateKeyserver("keyserver_import"); });
   on("keyserver-publish", "click", () => { void mutateKeyserver("keyserver_publish"); });
   on("keyserver-refresh", "click", () => { void mutateKeyserver("keyserver_refresh"); });
+  on("wkd-email", "input", () => { keyserverState.wkdEmail = field("wkd-email").value; clearWkdPreview(); });
+  on("wkd-search-form", "submit", event => { event.preventDefault(); void searchWkd(); });
+  on("wkd-import", "click", () => { void importWkd(); });
+  on("vks-upload", "click", () => { void uploadVks(); });
+  on("vks-verify-form", "submit", event => { event.preventDefault(); void verifyVks(); });
+  on("smartcard-detect", "click", () => { void runSmartcard({ op: "status" }); });
+  on("smartcard-fetch", "click", () => { void runSmartcard({ op: "fetch_public_key" }, true); });
+  document.querySelectorAll<HTMLButtonElement>("[data-smartcard-pin]").forEach(element =>
+    element.addEventListener("click", () => { void runSmartcard({ op: "change_pin", target: element.dataset.smartcardPin! }); }),
+  );
+  on("smartcard-transfer-form", "submit", event => {
+    event.preventDefault();
+    if (!selectedDetails) { setStatus("error", t().keySelectionNeeded); return; }
+    if (!field("smartcard-transfer-confirm").checked) { setStatus("error", t().scTransferNeedConfirm); return; }
+    const password = (document.getElementById("management-password") as HTMLInputElement | null)?.value || null;
+    void runSmartcard({
+      op: "key_to_card",
+      primary_fingerprint: selectedDetails.primary.fingerprint,
+      subkey_fingerprint: field("smartcard-transfer-part").value,
+      slot: Number(field("smartcard-transfer-slot").value),
+      confirmed: true,
+      password,
+    }, true);
+  });
+  on("smartcard-metadata-form", "submit", event => {
+    event.preventDefault();
+    const surname = field("sc-surname").value.trim();
+    const given = field("sc-given").value.trim();
+    void runSmartcard({
+      op: "set_metadata",
+      ...(surname || given ? { surname, given_name: given } : {}),
+      url: field("sc-url").value.trim(),
+      language: field("sc-lang").value.trim(),
+      login: field("sc-login").value.trim(),
+      force_signature_pin: field("sc-force-pin").checked,
+    });
+  });
+  wireFingerprintComparison(t());
   on("add-uid-form", "submit", event => { event.preventDefault(); void manageKey({ op: "add_uid", name: field("uid-name").value, email: field("uid-email").value, comment: field("uid-comment").value }); });
   on("uid-primary", "click", () => { void manageKey({ op: "set_primary_uid", uid_hash: field("managed-uid").value }); });
   on("uid-revoke", "click", () => { void manageKey({ op: "revoke_uid", uid_hash: field("managed-uid").value }, true); });
@@ -1745,8 +1852,9 @@ function bind() {
     generationProfile[mode] = field("key-profile").value;
     document.getElementById("generation-summary")!.innerHTML = generationSummary();
   });
-  document.querySelectorAll<HTMLInputElement>(".recipient-check").forEach(element => element.addEventListener("change", () => { recipients = mode === "pq" ? [element.value] : element.checked ? [...new Set([...recipients, element.value])] : recipients.filter(fp => fp !== element.value); markDocumentDirty(); mailKeysChanged(); refreshSelection(); }));
+  document.querySelectorAll<HTMLInputElement>(".recipient-check").forEach(element => element.addEventListener("change", () => { recipients = element.checked ? [...new Set([...recipients, element.value])] : recipients.filter(fp => fp !== element.value); markDocumentDirty(); mailKeysChanged(); refreshSelection(); }));
   document.querySelectorAll<HTMLInputElement>(".group-check").forEach(element => element.addEventListener("change", () => { recipientGroups = element.checked ? [...new Set([...recipientGroups, element.value])] : recipientGroups.filter(id => id !== element.value); markDocumentDirty(); mailKeysChanged(); refreshSelection(); }));
+  document.querySelectorAll<HTMLInputElement>(".extra-signer-check").forEach(element => element.addEventListener("change", () => { extraSigners = element.checked ? [...new Set([...extraSigners, element.value])] : extraSigners.filter(fp => fp !== element.value); }));
   on("recipient-summary", "click", event => {
     const button = (event.target as Element).closest<HTMLButtonElement>("button"); if (!button) return;
     if (button.hasAttribute("data-clear-recipients")) { recipients = []; recipientGroups = []; }

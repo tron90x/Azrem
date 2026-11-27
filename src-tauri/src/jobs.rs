@@ -40,6 +40,8 @@ pub(super) struct Settings {
     #[serde(default)]
     pub groups: Vec<String>,
     pub signer: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub signers: Vec<String>,
     #[serde(default)]
     pub options: Options,
 }
@@ -834,6 +836,7 @@ mod tests {
                     recipients: vec![self.fingerprint.clone()],
                     groups: Vec::new(),
                     signer: String::new(),
+                    signers: Vec::new(),
                     options: Options {
                         armor: false,
                         signature_mode: SignatureMode::Embedded,
@@ -956,6 +959,7 @@ mod tests {
                 recipients: Vec::new(),
                 groups: Vec::new(),
                 signer: String::new(),
+                signers: Vec::new(),
                 options: Options::default(),
             },
             files: vec![

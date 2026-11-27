@@ -1,4 +1,5 @@
 use crate::{
+    files::{Control, Phase, Progress},
     keys::{GenerationProfile, KeyParameter},
     Error, Result, MAX_DOCUMENT, MAX_PLAINTEXT,
 };
@@ -16,9 +17,21 @@ use pqcrypto_traits::{
 use rand::{rngs::OsRng, RngCore};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeSet,
+    fs::File,
+    io::{BufReader, BufWriter, Read, Write},
+    path::Path,
+};
 use zeroize::Zeroizing;
 
 const VAULT_SUITE: &str = "Argon2id-64MiB-t3-p1/XChaCha20Poly1305";
+const MESSAGE_V2_SUITE: &str = "ML-KEM/HKDF-SHA256/XChaCha20Poly1305";
+const STREAM_V2_SUITE: &str = "ML-KEM/HKDF-SHA256/XChaCha20Poly1305-Chunk64K";
+const STREAM_V2_MAGIC: &[u8; 8] = b"AZPQ2\0\0\x02";
+const STREAM_CHUNK_SIZE: usize = 64 * 1024;
+const MAX_V2_RECIPIENTS: usize = 64;
+const MAX_STREAM_HEADER: usize = 256 * 1024;
 
 #[derive(Clone, Copy, Default)]
 pub enum Profile {
@@ -205,6 +218,44 @@ struct Header {
 struct Message {
     header: Header,
     ciphertext: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RecipientEntryV2 {
+    recipient: String,
+    suite: String,
+    kem_ciphertext: String,
+    wrap_nonce: String,
+    wrapped_key: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HeaderV2 {
+    kind: String,
+    version: u32,
+    suite: String,
+    recipients: Vec<RecipientEntryV2>,
+    nonce: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MessageV2 {
+    header: HeaderV2,
+    ciphertext: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StreamHeaderV2 {
+    kind: String,
+    version: u32,
+    suite: String,
+    chunk_size: usize,
+    nonce_prefix: String,
+    recipients: Vec<RecipientEntryV2>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -464,8 +515,178 @@ pub fn encrypt(public: &PublicIdentity, plaintext: &[u8]) -> Result<String> {
     })?)
 }
 
+fn wrap_aad(recipient: &str, suite: &str, kem_ciphertext: &[u8]) -> Vec<u8> {
+    let mut aad = b"Azrem PQ wrap v2\0".to_vec();
+    aad.extend_from_slice(recipient.as_bytes());
+    aad.push(0);
+    aad.extend_from_slice(suite.as_bytes());
+    aad.push(0);
+    aad.extend_from_slice(kem_ciphertext);
+    aad
+}
+
+fn wrap_key_for_recipient(
+    public: &PublicIdentity,
+    cek: &[u8; 32],
+) -> Result<RecipientEntryV2> {
+    public.validate()?;
+    let profile = public.profile()?;
+    let (shared, ct) = with_kem!(profile, |kem| {
+        let pk = kem::PublicKey::from_bytes(&decode(&public.kem)?)
+            .map_err(|_| invalid("invalid KEM key"))?;
+        let (shared, ct) = kem::encapsulate(&pk);
+        (
+            Zeroizing::new(shared.as_bytes().to_vec()),
+            ct.as_bytes().to_vec(),
+        )
+    });
+    let aad = wrap_aad(&public.fingerprint, &public.suite, &ct);
+    let mut kek = Zeroizing::new([0u8; 32]);
+    Hkdf::<Sha256>::new(Some(b"Azrem PQ wrap v2"), &shared)
+        .expand(&aad, kek.as_mut())
+        .map_err(|_| invalid("key wrapping derivation failed"))?;
+    let mut wrap_nonce = [0u8; 24];
+    OsRng.fill_bytes(&mut wrap_nonce);
+    let wrapped = XChaCha20Poly1305::new((&*kek).into())
+        .encrypt(
+            XNonce::from_slice(&wrap_nonce),
+            Payload {
+                msg: cek,
+                aad: &aad,
+            },
+        )
+        .map_err(|_| Error::Authentication)?;
+    Ok(RecipientEntryV2 {
+        recipient: public.fingerprint.clone(),
+        suite: public.suite.clone(),
+        kem_ciphertext: B64.encode(ct),
+        wrap_nonce: B64.encode(wrap_nonce),
+        wrapped_key: B64.encode(wrapped),
+    })
+}
+
+fn unwrap_cek(identity: &Identity, entries: &[RecipientEntryV2]) -> Result<Zeroizing<[u8; 32]>> {
+    if entries.is_empty() || entries.len() > MAX_V2_RECIPIENTS {
+        return Err(invalid("invalid PQ v2 recipient count"));
+    }
+    let profile = identity.public.profile()?;
+    let entry = entries
+        .iter()
+        .find(|e| e.recipient == identity.public.fingerprint)
+        .ok_or(Error::Authentication)?;
+    if entry.suite != identity.public.suite {
+        return Err(invalid("PQ recipient suite mismatch"));
+    }
+    let ct_bytes = decode(&entry.kem_ciphertext)?;
+    let shared = with_kem!(profile, |kem| {
+        let sk = kem::SecretKey::from_bytes(&identity.kem_secret)
+            .map_err(|_| invalid("invalid secret key"))?;
+        let ct = kem::Ciphertext::from_bytes(&ct_bytes)
+            .map_err(|_| invalid("invalid encapsulation"))?;
+        Zeroizing::new(kem::decapsulate(&ct, &sk).as_bytes().to_vec())
+    });
+    let aad = wrap_aad(&entry.recipient, &entry.suite, &ct_bytes);
+    let mut kek = Zeroizing::new([0u8; 32]);
+    Hkdf::<Sha256>::new(Some(b"Azrem PQ wrap v2"), &shared)
+        .expand(&aad, kek.as_mut())
+        .map_err(|_| invalid("key unwrapping derivation failed"))?;
+    let raw = Zeroizing::new(
+        XChaCha20Poly1305::new((&*kek).into())
+            .decrypt(
+                XNonce::from_slice(&fixed::<24>(&entry.wrap_nonce)?),
+                Payload {
+                    msg: &decode(&entry.wrapped_key)?,
+                    aad: &aad,
+                },
+            )
+            .map_err(|_| Error::Authentication)?,
+    );
+    let cek: [u8; 32] = raw
+        .as_slice()
+        .try_into()
+        .map_err(|_| Error::Authentication)?;
+    Ok(Zeroizing::new(cek))
+}
+
+fn unique_recipients<'a>(recipients: &[&'a PublicIdentity]) -> Result<Vec<&'a PublicIdentity>> {
+    if recipients.is_empty() || recipients.len() > MAX_V2_RECIPIENTS {
+        return Err(invalid("PQ v2 requires between 1 and 64 recipients"));
+    }
+    let mut seen = BTreeSet::new();
+    let mut unique = Vec::with_capacity(recipients.len());
+    for &public in recipients {
+        public.validate()?;
+        if seen.insert(public.fingerprint.as_str()) {
+            unique.push(public);
+        }
+    }
+    Ok(unique)
+}
+
+pub fn encrypt_many(recipients: &[&PublicIdentity], plaintext: &[u8]) -> Result<String> {
+    if plaintext.len() > MAX_PLAINTEXT {
+        return Err(Error::TooLarge);
+    }
+    let recipients = unique_recipients(recipients)?;
+    let mut cek = Zeroizing::new([0u8; 32]);
+    OsRng.fill_bytes(cek.as_mut());
+    let mut entries = Vec::with_capacity(recipients.len());
+    for public in recipients {
+        entries.push(wrap_key_for_recipient(public, &cek)?);
+    }
+    let mut nonce = [0u8; 24];
+    OsRng.fill_bytes(&mut nonce);
+    let header = HeaderV2 {
+        kind: "azrem-pq-message".into(),
+        version: 2,
+        suite: MESSAGE_V2_SUITE.into(),
+        recipients: entries,
+        nonce: B64.encode(nonce),
+    };
+    let aad = serde_json::to_vec(&header)?;
+    let ct = XChaCha20Poly1305::new((&*cek).into())
+        .encrypt(
+            XNonce::from_slice(&nonce),
+            Payload {
+                msg: plaintext,
+                aad: &aad,
+            },
+        )
+        .map_err(|_| Error::Authentication)?;
+    Ok(serde_json::to_string_pretty(&MessageV2 {
+        header,
+        ciphertext: B64.encode(ct),
+    })?)
+}
+
 pub fn decrypt(identity: &Identity, text: &str) -> Result<Zeroizing<Vec<u8>>> {
-    let message: Message = parse(text)?;
+    let raw: serde_json::Value = parse(text)?;
+    let version = raw["header"]["version"].as_u64();
+    if version == Some(2) {
+        let message: MessageV2 = serde_json::from_value(raw)?;
+        let h = &message.header;
+        if h.kind != "azrem-pq-message" || h.version != 2 || h.suite != MESSAGE_V2_SUITE {
+            return Err(invalid("unsupported PQ v2 message"));
+        }
+        let cek = unwrap_cek(identity, &h.recipients)?;
+        let aad = serde_json::to_vec(h)?;
+        let plaintext = Zeroizing::new(
+            XChaCha20Poly1305::new((&*cek).into())
+                .decrypt(
+                    XNonce::from_slice(&fixed::<24>(&h.nonce)?),
+                    Payload {
+                        msg: &decode(&message.ciphertext)?,
+                        aad: &aad,
+                    },
+                )
+                .map_err(|_| Error::Authentication)?,
+        );
+        if plaintext.len() > MAX_PLAINTEXT {
+            return Err(Error::TooLarge);
+        }
+        return Ok(plaintext);
+    }
+    let message: Message = serde_json::from_value(raw)?;
     let h = &message.header;
     let profile = identity.public.profile()?;
     if h.kind != "azrem-pq-message" || h.version != 1 || h.suite != profile.message_suite() {
@@ -498,6 +719,252 @@ pub fn decrypt(identity: &Identity, text: &str) -> Result<Zeroizing<Vec<u8>>> {
         return Err(Error::TooLarge);
     }
     Ok(plaintext)
+}
+
+fn stream_chunk_nonce(prefix: &[u8; 15], index: u64, is_final: bool) -> [u8; 24] {
+    let mut nonce = [0u8; 24];
+    nonce[..15].copy_from_slice(prefix);
+    nonce[15..23].copy_from_slice(&index.to_be_bytes());
+    nonce[23] = u8::from(is_final);
+    nonce
+}
+
+fn stream_chunk_aad(header_hash: &[u8; 32], index: u64, is_final: bool) -> [u8; 41] {
+    let mut aad = [0u8; 41];
+    aad[..32].copy_from_slice(header_hash);
+    aad[32..40].copy_from_slice(&index.to_be_bytes());
+    aad[40] = u8::from(is_final);
+    aad
+}
+
+fn read_chunk(reader: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
+    let mut total = 0;
+    while total < buf.len() {
+        match reader.read(&mut buf[total..])? {
+            0 => break,
+            n => total += n,
+        }
+    }
+    Ok(total)
+}
+
+pub fn encrypt_file_stream(
+    recipients: &[&PublicIdentity],
+    source: &Path,
+    destination: &Path,
+    control: &Control,
+    progress: impl Fn(Progress),
+) -> Result<()> {
+    control.check()?;
+    let meta = source.metadata()?;
+    if !meta.is_file() {
+        return Err(invalid("source must be a regular file"));
+    }
+    let total_bytes = meta.len();
+    let recipients = unique_recipients(recipients)?;
+    let mut cek = Zeroizing::new([0u8; 32]);
+    OsRng.fill_bytes(cek.as_mut());
+    let mut entries = Vec::with_capacity(recipients.len());
+    for public in recipients {
+        entries.push(wrap_key_for_recipient(public, &cek)?);
+    }
+    let mut nonce_prefix = [0u8; 15];
+    OsRng.fill_bytes(&mut nonce_prefix);
+    let header = StreamHeaderV2 {
+        kind: "azrem-pq-stream".into(),
+        version: 2,
+        suite: STREAM_V2_SUITE.into(),
+        chunk_size: STREAM_CHUNK_SIZE,
+        nonce_prefix: B64.encode(nonce_prefix),
+        recipients: entries,
+    };
+    let header_bytes = serde_json::to_vec(&header)?;
+    if header_bytes.len() > MAX_STREAM_HEADER {
+        return Err(Error::TooLarge);
+    }
+    let header_hash: [u8; 32] = Sha256::digest(&header_bytes).into();
+    let cipher = XChaCha20Poly1305::new((&*cek).into());
+
+    let mut stage = control.temporary(destination)?;
+    let mut reader = BufReader::new(File::open(source)?);
+    let mut writer = BufWriter::new(stage.as_file_mut());
+    writer.write_all(STREAM_V2_MAGIC)?;
+    writer.write_all(&(header_bytes.len() as u32).to_be_bytes())?;
+    writer.write_all(&header_bytes)?;
+
+    let mut input_bytes = 0u64;
+    let mut output_bytes = (STREAM_V2_MAGIC.len() + 4 + header_bytes.len()) as u64;
+    let mut chunk_index = 0u64;
+    let mut current = vec![0u8; STREAM_CHUNK_SIZE];
+    let mut next = vec![0u8; STREAM_CHUNK_SIZE];
+    let mut current_len = read_chunk(&mut reader, &mut current)?;
+
+    loop {
+        control.check()?;
+        let next_len = if current_len == STREAM_CHUNK_SIZE {
+            read_chunk(&mut reader, &mut next)?
+        } else {
+            0
+        };
+        let is_final = next_len == 0;
+        let nonce = stream_chunk_nonce(&nonce_prefix, chunk_index, is_final);
+        let aad = stream_chunk_aad(&header_hash, chunk_index, is_final);
+        let ct = cipher
+            .encrypt(
+                XNonce::from_slice(&nonce),
+                Payload {
+                    msg: &current[..current_len],
+                    aad: &aad,
+                },
+            )
+            .map_err(|_| Error::Authentication)?;
+        writer.write_all(&(ct.len() as u32).to_be_bytes())?;
+        writer.write_all(&ct)?;
+        input_bytes += current_len as u64;
+        output_bytes += (4 + ct.len()) as u64;
+        progress(Progress {
+            input_bytes,
+            total_bytes,
+            output_bytes,
+            phase: Phase::Processing,
+        });
+        if is_final {
+            break;
+        }
+        std::mem::swap(&mut current, &mut next);
+        current_len = next_len;
+        chunk_index = chunk_index
+            .checked_add(1)
+            .ok_or(Error::TooLarge)?;
+    }
+    writer.flush()?;
+    drop(writer);
+    control.check()?;
+    control.publish(stage, destination)
+}
+
+pub fn decrypt_file_stream(
+    identity: &Identity,
+    source: &Path,
+    destination: &Path,
+    control: &Control,
+    progress: impl Fn(Progress),
+) -> Result<()> {
+    control.check()?;
+    let meta = source.metadata()?;
+    if !meta.is_file() {
+        return Err(invalid("source must be a regular file"));
+    }
+    let total_bytes = meta.len();
+    let mut reader = BufReader::new(File::open(source)?);
+    let mut magic = [0u8; 8];
+    let magic_len = read_chunk(&mut reader, &mut magic)?;
+    if magic_len < 8 || &magic != STREAM_V2_MAGIC {
+        // Fallback: legacy PQ v1 or JSON PQ v2 file (bounded to MAX_DOCUMENT)
+        drop(reader);
+        let raw = Zeroizing::new(crate::read_limited(source, MAX_DOCUMENT)?);
+        let text = std::str::from_utf8(&raw).map_err(|_| invalid("UTF-8 PQ document required"))?;
+        let plaintext = decrypt(identity, text)?;
+        control.check()?;
+        let mut stage = control.temporary(destination)?;
+        stage.as_file_mut().write_all(&plaintext)?;
+        progress(Progress {
+            input_bytes: total_bytes,
+            total_bytes,
+            output_bytes: plaintext.len() as u64,
+            phase: Phase::Processing,
+        });
+        return control.publish(stage, destination);
+    }
+
+    let mut len_buf = [0u8; 4];
+    reader
+        .read_exact(&mut len_buf)
+        .map_err(|_| invalid("truncated PQ v2 stream header"))?;
+    let header_len = u32::from_be_bytes(len_buf) as usize;
+    if header_len == 0 || header_len > MAX_STREAM_HEADER {
+        return Err(invalid("invalid PQ v2 stream header length"));
+    }
+    let mut header_bytes = vec![0u8; header_len];
+    reader
+        .read_exact(&mut header_bytes)
+        .map_err(|_| invalid("truncated PQ v2 stream header"))?;
+    let header: StreamHeaderV2 = serde_json::from_slice(&header_bytes)?;
+    if header.kind != "azrem-pq-stream"
+        || header.version != 2
+        || header.suite != STREAM_V2_SUITE
+        || header.chunk_size == 0
+        || header.chunk_size > 1024 * 1024
+    {
+        return Err(invalid("unsupported PQ v2 stream header"));
+    }
+    let nonce_prefix = fixed::<15>(&header.nonce_prefix)?;
+    let cek = unwrap_cek(identity, &header.recipients)?;
+    let header_hash: [u8; 32] = Sha256::digest(&header_bytes).into();
+    let cipher = XChaCha20Poly1305::new((&*cek).into());
+
+    let mut stage = control.temporary(destination)?;
+    let mut writer = BufWriter::new(stage.as_file_mut());
+    let mut input_bytes = (8 + 4 + header_len) as u64;
+    let mut output_bytes = 0u64;
+    let mut chunk_index = 0u64;
+    let max_ct = header.chunk_size + 16;
+
+    let mut pending_byte: Option<u8> = None;
+    loop {
+        control.check()?;
+        let mut clen_buf = [0u8; 4];
+        if let Some(first) = pending_byte.take() {
+            clen_buf[0] = first;
+            if read_chunk(&mut reader, &mut clen_buf[1..])? != 3 {
+                return Err(Error::Authentication);
+            }
+        } else if read_chunk(&mut reader, &mut clen_buf)? != 4 {
+            return Err(Error::Authentication);
+        }
+        let ct_len = u32::from_be_bytes(clen_buf) as usize;
+        if ct_len < 16 || ct_len > max_ct {
+            return Err(Error::Authentication);
+        }
+        let mut ct = vec![0u8; ct_len];
+        reader
+            .read_exact(&mut ct)
+            .map_err(|_| Error::Authentication)?;
+        input_bytes += (4 + ct_len) as u64;
+
+        let mut peek = [0u8; 1];
+        let has_more = reader.read(&mut peek)? > 0;
+        let is_final = !has_more;
+        let nonce = stream_chunk_nonce(&nonce_prefix, chunk_index, is_final);
+        let aad = stream_chunk_aad(&header_hash, chunk_index, is_final);
+        let plaintext = Zeroizing::new(
+            cipher
+                .decrypt(
+                    XNonce::from_slice(&nonce),
+                    Payload { msg: &ct, aad: &aad },
+                )
+                .map_err(|_| Error::Authentication)?,
+        );
+        writer.write_all(&plaintext)?;
+        output_bytes += plaintext.len() as u64;
+        progress(Progress {
+            input_bytes,
+            total_bytes,
+            output_bytes,
+            phase: Phase::Processing,
+        });
+        if is_final {
+            break;
+        }
+        pending_byte = Some(peek[0]);
+        chunk_index = chunk_index
+            .checked_add(1)
+            .ok_or(Error::TooLarge)?;
+    }
+    writer.flush()?;
+    drop(writer);
+    control.check()?;
+    control.publish(stage, destination)
 }
 
 fn signature_input(fingerprint: &str, message: &[u8]) -> Zeroizing<Vec<u8>> {
@@ -664,5 +1131,105 @@ mod tests {
         value["suite"] = "Argon2-expensive-unknown".into();
         assert!(unlock(&value.to_string(), password).is_err());
         assert!(seal(&alice, "short").is_err());
+    }
+
+    #[test]
+    fn v2_multi_recipient_message_supports_mixed_suites_and_binds_header() {
+        let alice = generate_with_profile("Alice", Profile::Maximum).unwrap();
+        let bob = generate_with_profile("Bob", Profile::Standard).unwrap();
+        let mallory = generate("Mallory").unwrap();
+        let payload = b"multi-recipient PQ v2 \0\xff secret";
+        let encrypted = encrypt_many(&[&alice.public, &bob.public, &alice.public], payload).unwrap();
+        assert_eq!(decrypt(&alice, &encrypted).unwrap().as_slice(), payload);
+        assert_eq!(decrypt(&bob, &encrypted).unwrap().as_slice(), payload);
+        assert!(decrypt(&mallory, &encrypted).is_err());
+
+        // Removing a recipient from the authenticated header breaks AEAD authentication.
+        let mut tampered: serde_json::Value = serde_json::from_str(&encrypted).unwrap();
+        tampered["header"]["recipients"].as_array_mut().unwrap().pop();
+        assert!(decrypt(&alice, &tampered.to_string()).is_err());
+    }
+
+    #[test]
+    fn v2_stream_handles_empty_and_multi_chunk_files_and_rejects_truncation_or_trailing_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let alice = generate_with_profile("Alice", Profile::Maximum).unwrap();
+        let bob = generate_with_profile("Bob", Profile::Standard).unwrap();
+        let mallory = generate("Mallory").unwrap();
+
+        // 1. Empty 0-byte file roundtrip
+        let empty_src = dir.path().join("empty.bin");
+        let empty_enc = dir.path().join("empty.azpq2");
+        let empty_dec = dir.path().join("empty.out");
+        std::fs::write(&empty_src, b"").unwrap();
+        encrypt_file_stream(
+            &[&alice.public, &bob.public],
+            &empty_src,
+            &empty_enc,
+            &Control::default(),
+            |_| {},
+        )
+        .unwrap();
+        decrypt_file_stream(&bob, &empty_enc, &empty_dec, &Control::default(), |_| {}).unwrap();
+        assert_eq!(std::fs::read(&empty_dec).unwrap(), b"");
+
+        // 2. Multi-chunk file (> 3 chunks = 210 KiB)
+        let src = dir.path().join("big.bin");
+        let enc = dir.path().join("big.azpq2");
+        let dec_alice = dir.path().join("big.alice");
+        let dec_bob = dir.path().join("big.bob");
+        let original: Vec<u8> = (0..(STREAM_CHUNK_SIZE * 3 + 1337))
+            .map(|i| (i.wrapping_mul(31) & 0xff) as u8)
+            .collect();
+        std::fs::write(&src, &original).unwrap();
+        encrypt_file_stream(
+            &[&alice.public, &bob.public],
+            &src,
+            &enc,
+            &Control::default(),
+            |_| {},
+        )
+        .unwrap();
+        decrypt_file_stream(&alice, &enc, &dec_alice, &Control::default(), |_| {}).unwrap();
+        decrypt_file_stream(&bob, &enc, &dec_bob, &Control::default(), |_| {}).unwrap();
+        assert_eq!(std::fs::read(&dec_alice).unwrap(), original);
+        assert_eq!(std::fs::read(&dec_bob).unwrap(), original);
+
+        // Unauthorized recipient cannot decrypt and never publishes destination
+        let dec_mallory = dir.path().join("big.mallory");
+        assert!(
+            decrypt_file_stream(&mallory, &enc, &dec_mallory, &Control::default(), |_| {}).is_err()
+        );
+        assert!(!dec_mallory.exists());
+
+        // Truncated stream (missing final chunk) is rejected and never publishes
+        let raw_enc = std::fs::read(&enc).unwrap();
+        let trunc = dir.path().join("trunc.azpq2");
+        let trunc_out = dir.path().join("trunc.out");
+        std::fs::write(&trunc, &raw_enc[..raw_enc.len() - 40]).unwrap();
+        assert!(
+            decrypt_file_stream(&alice, &trunc, &trunc_out, &Control::default(), |_| {}).is_err()
+        );
+        assert!(!trunc_out.exists());
+
+        // Trailing bytes appended after final chunk are rejected
+        let trailing = dir.path().join("trailing.azpq2");
+        let trailing_out = dir.path().join("trailing.out");
+        let mut with_extra = raw_enc.clone();
+        with_extra.extend_from_slice(b"extra");
+        std::fs::write(&trailing, &with_extra).unwrap();
+        assert!(
+            decrypt_file_stream(&alice, &trailing, &trailing_out, &Control::default(), |_| {})
+                .is_err()
+        );
+        assert!(!trailing_out.exists());
+
+        // Legacy v1 JSON file still decrypts through decrypt_file_stream
+        let legacy_enc = dir.path().join("legacy.azpq1");
+        let legacy_out = dir.path().join("legacy.out");
+        std::fs::write(&legacy_enc, encrypt(&alice.public, b"legacy v1").unwrap()).unwrap();
+        decrypt_file_stream(&alice, &legacy_enc, &legacy_out, &Control::default(), |_| {})
+            .unwrap();
+        assert_eq!(std::fs::read(&legacy_out).unwrap(), b"legacy v1");
     }
 }

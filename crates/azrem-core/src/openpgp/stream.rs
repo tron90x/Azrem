@@ -38,6 +38,16 @@ impl Gpg {
         control: &Control,
         progress: impl Fn(Progress) + Sync,
     ) -> Result<Outcome> {
+        self.stream_file_with_signers(request, &[], control, progress)
+    }
+
+    pub fn stream_file_with_signers(
+        &self,
+        request: Request<'_>,
+        extra_signers: &[String],
+        control: &Control,
+        progress: impl Fn(Progress) + Sync,
+    ) -> Result<Outcome> {
         control.check()?;
         if !request.source.metadata()?.is_file() {
             return Err(invalid("source must be a regular file"));
@@ -71,12 +81,25 @@ impl Gpg {
                     args.extend(["--recipient".into(), recipient.into()]);
                 }
                 if matches!(request.action, Action::EncryptSign) {
-                    super::validate_fingerprint(request.signer)?;
-                    args.extend([
-                        "--local-user".into(),
-                        request.signer.into(),
-                        "--sign".into(),
-                    ]);
+                    let mut seen = std::collections::BTreeSet::new();
+                    let all_signers = std::iter::once(request.signer)
+                        .chain(extra_signers.iter().map(String::as_str))
+                        .filter(|s| !s.is_empty());
+                    let mut count = 0usize;
+                    for signer in all_signers {
+                        super::validate_fingerprint(signer)?;
+                        if seen.insert(signer.to_ascii_uppercase()) {
+                            count += 1;
+                            if count > 16 {
+                                return Err(invalid("select at most 16 signers"));
+                            }
+                            args.extend(["--local-user".into(), signer.into()]);
+                        }
+                    }
+                    if count == 0 {
+                        return Err(invalid("select a signing key"));
+                    }
+                    args.push("--sign".into());
                 }
                 args.push("--encrypt".into());
             }
@@ -102,8 +125,24 @@ impl Gpg {
             Action::Decrypt => args.extend(["--skip-verify", "--decrypt"].map(OsString::from)),
             Action::DecryptVerify => args.push("--decrypt".into()),
             Action::Sign => {
-                super::validate_fingerprint(request.signer)?;
-                args.extend(["--local-user".into(), request.signer.into()]);
+                let mut seen = std::collections::BTreeSet::new();
+                let all_signers = std::iter::once(request.signer)
+                    .chain(extra_signers.iter().map(String::as_str))
+                    .filter(|s| !s.is_empty());
+                let mut count = 0usize;
+                for signer in all_signers {
+                    super::validate_fingerprint(signer)?;
+                    if seen.insert(signer.to_ascii_uppercase()) {
+                        count += 1;
+                        if count > 16 {
+                            return Err(invalid("select at most 16 signers"));
+                        }
+                        args.extend(["--local-user".into(), signer.into()]);
+                    }
+                }
+                if count == 0 {
+                    return Err(invalid("select a signing key"));
+                }
                 args.push(
                     match request.options.signature_mode {
                         SignatureMode::Detached => "--detach-sign",

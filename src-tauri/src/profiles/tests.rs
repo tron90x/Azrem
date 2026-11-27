@@ -270,6 +270,7 @@ fn encrypted_restore_is_new_profile_validates_preview_rolls_back_and_blocks_runn
                     recipients: vec![fp.clone()],
                     groups: Vec::new(),
                     signer: String::new(),
+                    signers: Vec::new(),
                     options: Default::default(),
                 },
                 files: vec![FileItem {

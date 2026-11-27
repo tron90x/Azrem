@@ -65,3 +65,16 @@ test("a late catalog response cannot repopulate a hidden panel",async()=>{
     assert.equal(await page.locator("#identity").isDisabled(),true);
   }finally{await page.close();}
 });
+test("panel loads local UTF-8 attachments, rejects binary or oversized files and keeps apply-field disabled without a web target",async()=>{
+  const page=await panel();try{
+    await page.locator("#attachment-file").setInputFiles({name:"secret-note.txt",mimeType:"text/plain",buffer:Buffer.from("hello attachment","utf8")});
+    assert.equal(await page.locator("#action-input").inputValue(),"hello attachment");
+    assert.equal(await page.locator("#attachment-name").textContent(),"secret-note.txt");
+    assert.equal(await page.locator("#field-origin").textContent(),"https://attachment.local");
+    assert.equal(await page.locator("#apply-field").isDisabled(),true);
+
+    await page.locator("#attachment-file").setInputFiles({name:"photo.bin",mimeType:"application/octet-stream",buffer:Buffer.from([0x00,0x01,0xff])});
+    assert.equal(await page.locator("#attachment-name").textContent(),"");
+    assert.match(await page.locator("#action-status").textContent(),/binaire|UTF-8/i);
+  }finally{await page.close();}
+});

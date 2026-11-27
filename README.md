@@ -2,6 +2,8 @@
 
 Application de bureau Linux indépendante, inspirée des usages de **GpgFrontend**, avec deux espaces cryptographiques et une interface **français / anglais / kabyle (latin, `kab`)**.
 
+**Version 0.23.0** : ajout de la **recherche WKD (Web Key Directory)** et de l'**API VKS dédiée** (`/vks/v1/upload` et `request-verify`), de la **vérification par QR Code (`OPENPGP4FPR:`) et empreinte visuelle** (blocs, Randomart et comparaison instantanée), du **support des cartes à puce OpenPGP (YubiKey / Nitrokey)**, de l'**Espace PQ v2** (multi-destinataires 1–64 et chiffrement de fichiers en flux `AZPQ2` rétrocompatible v1), des **signatures multi-signataires OpenPGP**, de la **visualisation graphique de la chaîne de confiance (Web of Trust)**, ainsi que de la prise en charge des **éditeurs riches (WYSIWYG / iframes same-origin / Shadow DOM)** et des **pièces jointes** dans les extensions navigateur.
+
 **Rendu Linux 0.22.2** : la restriction globale `HardwareAccelerationPolicy::Never`, héritée du contournement Mint/Intel i965, est retirée du lancement normal. WebKit conserve sa politique native ; le filtre de codecs GStreamer reste actif et le mode logiciel est disponible explicitement. Les deux modes passent les contrôles natifs Mint/X11 avec vérification des pixels affichés. **L’utilisateur confirme que ce correctif résout l’écran noir sur son poste Fedora Silverblue.** [Correction, comparaison et paquet 0.22.2](docs/RENDERING-0.22.2.md). L’écran de secours et les étapes de démarrage du [diagnostic 0.22.1](docs/STARTUP-0.22.1.md) sont également présents.
 
 ## Version 0.22 — actions navigateur avec approbation native
@@ -89,7 +91,7 @@ Le binaire de développement compilé peut aussi être lancé directement, depui
 ./target/debug/azrem
 ```
 
-Répertoire de données personnalisé : `./target/debug/azrem --data-dir "/chemin/Azrem-data"`. L’image d’essai courante est `target/debug/bundle/appimage/Azrem_0.22.0_amd64.AppImage`. Sans montage FUSE : `APPIMAGE_EXTRACT_AND_RUN=1 ./target/debug/bundle/appimage/Azrem_0.22.0_amd64.AppImage`. Ajouter `--portable` utilise `Azrem-data` à côté de l’image ; `--profile ID` sélectionne un profil enregistré. Le connecteur navigateur est un **binaire compagnon séparé**, à construire/installer selon le [guide](docs/BROWSER-ACTIONS-0.22.md) ; les paquets de l’application n’enregistrent pas automatiquement les navigateurs.
+Répertoire de données personnalisé : `./target/debug/azrem --data-dir "/chemin/Azrem-data"`. L’image d’essai courante est `target/debug/bundle/appimage/Azrem_0.23.0_amd64.AppImage`. Sans montage FUSE : `APPIMAGE_EXTRACT_AND_RUN=1 ./target/debug/bundle/appimage/Azrem_0.23.0_amd64.AppImage`. Ajouter `--portable` utilise `Azrem-data` à côté de l’image ; `--profile ID` sélectionne un profil enregistré. Le connecteur navigateur est un **binaire compagnon séparé**, à construire/installer selon le [guide](docs/BROWSER-ACTIONS-0.22.md) ; les paquets de l’application n’enregistrent pas automatiquement les navigateurs.
 
 Aperçu navigateur : `npm run dev`, puis `http://localhost:1430`.
 

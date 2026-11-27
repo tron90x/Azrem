@@ -3,8 +3,8 @@
 use azrem_core::{
     files::{self, Action, Control, Outcome as FileOutcome, Phase, Progress},
     openpgp::{
-        Gpg, ImportReport, Keyserver, ManagementAction, Options, OwnerTrust, SecretExport,
-        SignatureMode, TrustAction,
+        CardAction, Gpg, ImportReport, Keyserver, ManagementAction, Options, OwnerTrust,
+        SecretExport, SignatureMode, TrustAction, WkdClient,
     },
     openpgp_report::VerificationReport,
     organization::{self, OrganizationAction},
@@ -121,6 +121,24 @@ enum Request {
         server: String,
         fingerprints: Vec<String>,
     },
+    WkdPreview {
+        email: String,
+    },
+    WkdImport {
+        email: String,
+        fingerprint: String,
+    },
+    VksUpload {
+        server: String,
+        fingerprint: String,
+    },
+    VksRequestVerify {
+        server: String,
+        token: String,
+        addresses: Vec<String>,
+        #[serde(default)]
+        locale: Option<String>,
+    },
     KeyDetails {
         fingerprint: String,
     },
@@ -128,6 +146,9 @@ enum Request {
         operation: TrustAction,
         #[serde(default)]
         password: Option<String>,
+    },
+    Smartcard {
+        operation: CardAction,
     },
     Organize {
         expected_revision: u64,
@@ -214,6 +235,8 @@ enum Request {
         groups: Vec<String>,
         signer: String,
         #[serde(default)]
+        signers: Vec<String>,
+        #[serde(default)]
         options: Options,
         #[serde(default)]
         password: Option<String>,
@@ -232,6 +255,8 @@ enum Request {
         #[serde(default)]
         groups: Vec<String>,
         signer: String,
+        #[serde(default)]
+        signers: Vec<String>,
         #[serde(default)]
         options: Options,
         #[serde(default)]
@@ -255,6 +280,7 @@ struct OperationRequest<'a> {
     recipients: &'a [String],
     groups: &'a [String],
     signer: &'a str,
+    signers: &'a [String],
     options: Options,
     password: Option<&'a str>,
 }
@@ -322,7 +348,7 @@ impl Store {
             } else {
                 settings.recipients.clone()
             };
-            return gpg.stream_file(
+            return gpg.stream_file_with_signers(
                 files::Request {
                     action: settings.action,
                     source: &item.source,
@@ -333,9 +359,55 @@ impl Store {
                     options: settings.options,
                     password,
                 },
+                &settings.signers,
                 control,
                 progress,
             );
+        }
+        if matches!(settings.mode, Mode::Pq)
+            && matches!(settings.action, Action::Encrypt | Action::Decrypt)
+        {
+            if !settings.groups.is_empty() {
+                return Err(invalid(
+                    "recipient groups are available in OpenPGP mode only",
+                ));
+            }
+            let destination = item
+                .destination
+                .as_deref()
+                .ok_or_else(|| invalid("destination path is required"))?;
+            match settings.action {
+                Action::Encrypt => {
+                    if settings.recipients.is_empty() || settings.recipients.len() > 64 {
+                        return Err(invalid("PQ v2 requires between 1 and 64 recipients"));
+                    }
+                    let publics: Vec<pq::PublicIdentity> = settings
+                        .recipients
+                        .iter()
+                        .map(|fp| self.public(fp))
+                        .collect::<Result<_>>()?;
+                    let refs: Vec<&pq::PublicIdentity> = publics.iter().collect();
+                    pq::encrypt_file_stream(&refs, &item.source, destination, control, progress)?;
+                }
+                Action::Decrypt => {
+                    let session = self
+                        .unlocked
+                        .lock()
+                        .map_err(|_| invalid("session lock failed"))?;
+                    let identity = session
+                        .as_ref()
+                        .ok_or_else(|| invalid("unlock your PQ secret key first"))?;
+                    pq::decrypt_file_stream(identity, &item.source, destination, control, progress)?;
+                }
+                _ => unreachable!(),
+            }
+            return Ok(FileOutcome {
+                path: Some(destination.to_path_buf()),
+                written: true,
+                verified: false,
+                fingerprint: None,
+                verification: None,
+            });
         }
         if !item.source.metadata()?.is_file() {
             return Err(invalid("source must be a regular file"));
@@ -377,6 +449,7 @@ impl Store {
             recipients: &settings.recipients,
             groups: &settings.groups,
             signer: &settings.signer,
+            signers: &settings.signers,
             options: settings.options,
             password,
         })?;
@@ -574,6 +647,7 @@ impl Store {
             recipients,
             groups,
             signer,
+            signers,
             options,
             password,
         } = operation;
@@ -592,17 +666,31 @@ impl Store {
                     None
                 };
                 let recipients = expanded.as_deref().unwrap_or(recipients);
+                let all_signers = || -> Vec<String> {
+                    let mut list = Vec::new();
+                    if !signer.is_empty() {
+                        list.push(signer.to_owned());
+                    }
+                    for s in signers {
+                        if !s.is_empty() && !list.iter().any(|e| e.eq_ignore_ascii_case(s)) {
+                            list.push(s.clone());
+                        }
+                    }
+                    list
+                };
                 match action {
                     Action::Encrypt => Ok(OperationOutcome::plain(
                         gpg.encrypt_with_options(recipients, input, None, options, None)?,
                     )),
-                    Action::EncryptSign => Ok(OperationOutcome::plain(gpg.encrypt_with_options(
-                        recipients,
-                        input,
-                        Some(signer),
-                        options,
-                        password,
-                    )?)),
+                    Action::EncryptSign => Ok(OperationOutcome::plain(
+                        gpg.encrypt_sign_many_with_options(
+                            recipients,
+                            &all_signers(),
+                            input,
+                            options,
+                            password,
+                        )?,
+                    )),
                     Action::EncryptSymmetric => {
                         Ok(OperationOutcome::plain(gpg.encrypt_symmetric(
                             input,
@@ -621,7 +709,7 @@ impl Store {
                         password,
                     )?)),
                     Action::Sign => Ok(OperationOutcome::plain(
-                        gpg.sign_with_options(signer, input, options, password)?,
+                        gpg.sign_many_with_options(&all_signers(), input, options, password)?,
                     )),
                     Action::Verify => Ok(OperationOutcome::checked(
                         gpg.verify_report(
@@ -645,12 +733,23 @@ impl Store {
                     .map_err(|_| invalid("session lock failed"))?;
                 match action {
                     Action::Encrypt => {
-                        if recipients.len() != 1 {
-                            return Err(invalid("PQ v1 requires exactly one recipient"));
+                        if recipients.is_empty() || recipients.len() > 64 {
+                            return Err(invalid("PQ v2 requires between 1 and 64 recipients"));
                         }
-                        Ok(OperationOutcome::plain(Zeroizing::new(
-                            pq::encrypt(&self.public(&recipients[0])?, input)?.into_bytes(),
-                        )))
+                        if recipients.len() == 1 {
+                            Ok(OperationOutcome::plain(Zeroizing::new(
+                                pq::encrypt(&self.public(&recipients[0])?, input)?.into_bytes(),
+                            )))
+                        } else {
+                            let publics: Vec<pq::PublicIdentity> = recipients
+                                .iter()
+                                .map(|fp| self.public(fp))
+                                .collect::<Result<_>>()?;
+                            let refs: Vec<&pq::PublicIdentity> = publics.iter().collect();
+                            Ok(OperationOutcome::plain(Zeroizing::new(
+                                pq::encrypt_many(&refs, input)?.into_bytes(),
+                            )))
+                        }
                     }
                     Action::Decrypt => {
                         let identity = session
@@ -793,6 +892,31 @@ impl Store {
                 snapshot["keyserver_report"] = serde_json::to_value(report)?;
                 Ok(snapshot)
             }
+            Request::WkdPreview { email } => Ok(serde_json::to_value(
+                WkdClient::new()?.preview(&self.gpg()?, &email)?,
+            )?),
+            Request::WkdImport { email, fingerprint } => {
+                let report = WkdClient::new()?.import(&self.gpg()?, &email, &fingerprint)?;
+                let mut snapshot = self.snapshot()?;
+                snapshot["import_report"] = serde_json::to_value(report)?;
+                Ok(snapshot)
+            }
+            Request::VksUpload {
+                server,
+                fingerprint,
+            } => Ok(serde_json::to_value(
+                Keyserver::new(&server)?.vks_upload(&self.gpg()?, &fingerprint)?,
+            )?),
+            Request::VksRequestVerify {
+                server,
+                token,
+                addresses,
+                locale,
+            } => Ok(serde_json::to_value(Keyserver::new(&server)?.vks_request_verify(
+                &token,
+                &addresses,
+                locale.as_deref(),
+            )?)?),
             Request::KeyDetails { fingerprint } => Ok(serde_json::to_value(
                 self.gpg()?.key_details(&fingerprint)?,
             )?),
@@ -809,6 +933,20 @@ impl Store {
                     snapshot["details"] = serde_json::to_value(details)?;
                 }
                 Ok(snapshot)
+            }
+            Request::Smartcard { operation } => {
+                let refresh_keyring = matches!(
+                    operation,
+                    CardAction::KeyToCard { .. } | CardAction::FetchPublicKey
+                );
+                let card_status = self.gpg()?.manage_card(operation)?;
+                if refresh_keyring {
+                    let mut snapshot = self.snapshot()?;
+                    snapshot["card_status"] = serde_json::to_value(card_status)?;
+                    Ok(snapshot)
+                } else {
+                    Ok(json!({ "card_status": card_status }))
+                }
             }
             Request::Organize {
                 expected_revision,
@@ -1029,6 +1167,7 @@ impl Store {
                 recipients,
                 groups,
                 signer,
+                signers,
                 mut options,
                 password,
                 im,
@@ -1065,6 +1204,7 @@ impl Store {
                     recipients: &recipients,
                     groups: &groups,
                     signer: &signer,
+                    signers: &signers,
                     options,
                     password: password.as_ref().map(|s| s.as_str()),
                 })?;
@@ -1095,6 +1235,7 @@ impl Store {
                 recipients,
                 groups,
                 signer,
+                signers,
                 options,
                 password,
             } => {
@@ -1108,6 +1249,7 @@ impl Store {
                         recipients,
                         groups,
                         signer,
+                        signers,
                         options,
                     },
                     &FileItem {
@@ -1441,6 +1583,7 @@ mod tests {
             recipients: vec![alice.clone()],
             groups: vec![group.clone()],
             signer: alice.clone(),
+            signers: Vec::new(),
             options: Options {
                 armor: false,
                 signature_mode: SignatureMode::Embedded,
@@ -1620,6 +1763,7 @@ mod tests {
                 recipients: vec![fingerprint.clone()],
                 groups: Vec::new(),
                 signer: fingerprint.clone(),
+                signers: Vec::new(),
                 options: Options::default(),
                 password: None,
             };
@@ -1800,6 +1944,7 @@ mod tests {
             recipients: vec![fingerprint.clone()],
             groups: Vec::new(),
             signer,
+            signers: Vec::new(),
             options: Options {
                 armor: false,
                 signature_mode: SignatureMode::Embedded,

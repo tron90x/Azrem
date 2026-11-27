@@ -96,6 +96,7 @@ impl Fixture {
                 },
                 groups: vec![],
                 signer: self.fingerprint.clone(),
+                signers: vec![],
                 options: Options {
                     armor: false,
                     signature_mode: SignatureMode::Detached,

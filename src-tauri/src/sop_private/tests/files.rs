@@ -67,6 +67,7 @@ fn private_sop_file_batches_stream_sign_decrypt_and_withhold_unsigned_plaintext(
                 recipients: vec![fp.clone()],
                 groups: vec![],
                 signer: fp.clone(),
+                signers: vec![],
                 options: Options {
                     armor: false,
                     signature_mode: SignatureMode::Detached,

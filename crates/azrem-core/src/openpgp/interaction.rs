@@ -122,11 +122,21 @@ impl Gpg {
                     ("GET_BOOL", "photoid.jpeg.size") if photo.is_some() => {
                         Some(Zeroizing::new("y".into()))
                     }
-                    ("GET_LINE", "keyedit.prompt") => {
-                        Some(Zeroizing::new(commands.pop_front().ok_or_else(|| {
-                            Error::Gpg("unexpected extra key edit prompt".into())
-                        })?))
-                    }
+                    (
+                        "GET_LINE",
+                        "keyedit.prompt"
+                        | "cardedit.prompt"
+                        | "cardutil.change_pin.menu"
+                        | "cardedit.change_name.surname"
+                        | "cardedit.change_name.givenname"
+                        | "cardedit.change_lang"
+                        | "cardedit.change_url"
+                        | "cardedit.change_login"
+                        | "cardedit.factory-reset.really"
+                        | "keygen.card.slot",
+                    ) => Some(Zeroizing::new(commands.pop_front().ok_or_else(|| {
+                        Error::Gpg("unexpected extra key/card edit prompt".into())
+                    })?)),
                     ("GET_LINE", "ask_revocation_reason.code") if reason.is_some() => {
                         Some(Zeroizing::new(reason.unwrap().0.to_string()))
                     }
@@ -151,7 +161,10 @@ impl Gpg {
                         "GET_BOOL",
                         "keyedit.remove.uid.okay"
                         | "keyedit.remove.subkey.okay"
-                        | "keyedit.save.okay",
+                        | "keyedit.save.okay"
+                        | "keyedit.keytocard.use_primary"
+                        | "cardedit.genkeys.replace_key"
+                        | "cardedit.factory-reset.okay",
                     ) => Some(Zeroizing::new("y".into())),
                     ("GET_HIDDEN", "passphrase.enter")
                         if password.is_some() && password_requests == 0 =>

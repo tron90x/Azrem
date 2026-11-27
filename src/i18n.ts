@@ -1,6 +1,7 @@
 import { keyFr, keyEn, keyKab } from "./key-i18n";
 import { organizationFr, organizationEn, organizationKab } from "./organization-i18n";
 import { keyserverFr, keyserverEn, keyserverKab } from "./keyserver-i18n";
+import { smartcardFr, smartcardEn, smartcardKab } from "./smartcard-i18n";
 import { filesFr, filesEn, filesKab } from "./files-i18n";
 import { editorFr, editorEn, editorKab } from "./editor-i18n";
 import { workspaceFr, workspaceEn, workspaceKab } from "./workspace-i18n";
@@ -22,6 +23,7 @@ const fr = {
   ...keyFr,
   ...organizationFr,
   ...keyserverFr,
+  ...smartcardFr,
   ...filesFr,
   ...editorFr,
   ...workspaceFr,
@@ -35,7 +37,7 @@ const fr = {
   roadmap: "Le projet", local: "LOCAL · SANS TÉLÉMÉTRIE", language: "Langue", preview: "Aperçu navigateur : les opérations cryptographiques nécessitent l’application de bureau.",
   classic: "Compatible OpenPGP", pqMode: "Post-quantique", classicHint: "Le standard ouvert, avec GnuPG.", pqHint: "Un espace distinct, avec ML-KEM et ML-DSA.",
   workspaceTitle: "Un espace pour vos échanges privés", workspaceHint: "Choisissez vos clés, puis chiffrez ou signez un texte ou un fichier.",
-  pqNotice: "Format Azrem v1 expérimental · mono-destinataire · ML-KEM-1024 / ML-DSA-87 ou ML-KEM-768 / ML-DSA-65 · pas de compatibilité OpenPGP RFC 9980 pour ce format ; utilisez l’atelier Moteurs pour OpenPGP PQ.",
+  pqNotice: "Format Azrem PQ v2 · multi-destinataires (1–64) et chiffrement de fichiers en flux · ML-KEM-1024 / ML-DSA-87 ou ML-KEM-768 / ML-DSA-65 (rétrocompatible v1) · utilisez l’atelier Moteurs pour OpenPGP RFC 9980.",
   pgpNotice: "Trousseau Azrem isolé · RSA ou Ed25519 / cv25519 · vérifiez l’empreinte de vos correspondants avant de chiffrer.",
   recipients: "Destinataires", noKeys: "Aucune clé. Créez ou importez une identité dans « Identités & clés ».",
   signer: "Clé de signature / vérification", choose: "Choisir une clé", input: "Entrée", output: "Résultat", signature: "Signature détachée",
@@ -61,7 +63,7 @@ const fr = {
   pqSizeExplanation: "Par défaut : ML-KEM-1024 + ML-DSA-87, catégorie NIST 5, les plus grands jeux de paramètres proposés. 1024 et 87 ne sont pas des longueurs de clé en bits. Le profil 768/65 utilise la catégorie NIST 3. Chiffrement du contenu : clé symétrique de 256 bits.",
   securityHorizon: "Horizon 2031 : choix évalués selon les recommandations disponibles en octobre 2026, à réexaminer avec les mises à jour. RSA et ECC ne résistent pas à un ordinateur quantique suffisamment puissant. Pour une conservation longue, privilégiez le profil PQ maximal. Il s’agit d’un objectif de sécurité, pas d’une garantie de cinq ans ni d’une certification de l’application.",
   encrypt_sign: "Chiffrer + signer", decrypt_verify: "Déchiffrer + vérifier", encrypt_symmetric: "Chiffrer par phrase secrète",
-  pgpOptions: "Options OpenPGP", armorOutput: "Sorties de fichiers en ASCII (.asc)", signatureType: "Type de signature", detached: "Détachée", embedded: "Intégrée", clearSignature: "En clair (texte UTF-8)",
+  pgpOptions: "Options OpenPGP", armorOutput: "Sorties de fichiers en ASCII (.asc)", signatureType: "Type de signature", detached: "Détachée", embedded: "Intégrée", clearSignature: "En clair (texte UTF-8)", extraSigners: "Co-signataires supplémentaires (multi-signatures)",
   passwordOptional: "Phrase secrète OpenPGP (facultative, sinon Pinentry)", symmetricConfirm: "Confirmation pour le chiffrement symétrique", symmetricPasswordHint: "Le chiffrement symétrique demande ici une phrase d’au moins 12 caractères et sa confirmation. Les textes sont toujours exportés en ASCII.",
   verifyMessageHint: "Placez le message signé intégré ou en clair dans Entrée, puis vérifiez-le.", expectedSigner: "Clé de signature / signataire attendu (facultatif pour vérifier)", privateSignerRequired: "Choisissez une clé privée de signature disponible.",
   exportPrivate: "Exporter la clé privée OpenPGP", exportMode: "Contenu de l’export privé", exportFull: "Complet", exportMinimal: "Minimal (certifications essentielles)", keyArmor: "Exporter les fichiers de clés en ASCII", importPassword: "Phrase secrète de la clé importée (facultative, sinon Pinentry)",
@@ -78,6 +80,7 @@ const en: Messages = {
   ...keyEn,
   ...organizationEn,
   ...keyserverEn,
+  ...smartcardEn,
   ...filesEn,
   ...editorEn,
   ...workspaceEn,
@@ -89,7 +92,7 @@ const en: Messages = {
   ...profilesLiveEn,
   tagline: "Your keys. Your messages. Your language.", workspace: "Workspace", identities: "Identities & keys", roadmap: "The project", local: "LOCAL · NO TELEMETRY", language: "Language",
   preview: "Browser preview: cryptographic operations require the desktop application.", classic: "OpenPGP compatible", pqMode: "Post-quantum", classicHint: "The open standard, with GnuPG.", pqHint: "A distinct workspace, with ML-KEM and ML-DSA.",
-  workspaceTitle: "A space for your private exchanges", workspaceHint: "Select your keys, then encrypt or sign a text or file.", pqNotice: "Experimental Azrem v1 format · single recipient · ML-KEM-1024 / ML-DSA-87 or ML-KEM-768 / ML-DSA-65 · no OpenPGP RFC 9980 compatibility for this format; use the Engines workspace for PQ OpenPGP.",
+  workspaceTitle: "A space for your private exchanges", workspaceHint: "Select your keys, then encrypt or sign a text or file.", pqNotice: "Azrem PQ v2 format · multi-recipient (1–64) and streaming file encryption · ML-KEM-1024 / ML-DSA-87 or ML-KEM-768 / ML-DSA-65 (v1 compatible) · use the Engines workspace for PQ OpenPGP.",
   pgpNotice: "Isolated Azrem keyring · RSA or Ed25519 / cv25519 · check your correspondents’ fingerprints before encrypting.", recipients: "Recipients", noKeys: "No keys yet. Create or import an identity in “Identities & keys”.", signer: "Signing / verification key", choose: "Choose a key", input: "Input", output: "Result", signature: "Detached signature",
   inputHint: "Your text, or an encrypted message to decrypt…", signatureHint: "Paste the signature here to verify against the original text.", encrypt: "Encrypt", decrypt: "Decrypt", sign: "Sign", verify: "Verify", text: "Text", files: "Files", filesHint: "Binary files up to 16 MiB. The destination must be a new file.", fileAction: "Operation", runFile: "Select and process a file",
   useOutput: "Use as input", clear: "Clear texts", saveOutput: "Save result", saveHint: "Use file operations to export binary content.", keysTitle: "Your identities, under your control", keysHint: "A fingerprint identifies a key. A private key stays protected by your passphrase.", create: "Create an identity", name: "Identity name", email: "Email address", password: "Passphrase", confirm: "Confirm passphrase", passwordHint: "At least 12 characters. Keep it to recover your private key.", generate: "Create keys",
@@ -101,7 +104,7 @@ const en: Messages = {
   pqSizeExplanation: "Default: ML-KEM-1024 + ML-DSA-87, NIST category 5, the largest parameter sets offered. 1024 and 87 are not key lengths in bits. The 768/65 profile uses NIST category 3. Content encryption uses a 256-bit symmetric key.",
   securityHorizon: "2031 planning horizon: choices assessed against guidance available in October 2026, to be reviewed as updates arrive. RSA and ECC do not resist a sufficiently powerful quantum computer. For long-term storage, prefer the maximum PQ profile. This is a security target, not a five-year guarantee or application certification.",
   encrypt_sign: "Encrypt + sign", decrypt_verify: "Decrypt + verify", encrypt_symmetric: "Encrypt with passphrase",
-  pgpOptions: "OpenPGP options", armorOutput: "ASCII file output (.asc)", signatureType: "Signature type", detached: "Detached", embedded: "Embedded", clearSignature: "Cleartext (UTF-8 text)",
+  pgpOptions: "OpenPGP options", armorOutput: "ASCII file output (.asc)", signatureType: "Signature type", detached: "Detached", embedded: "Embedded", clearSignature: "Cleartext (UTF-8 text)", extraSigners: "Additional co-signers (multi-signature)",
   passwordOptional: "OpenPGP passphrase (optional, otherwise Pinentry)", symmetricConfirm: "Confirmation for symmetric encryption", symmetricPasswordHint: "Symmetric encryption needs a passphrase of at least 12 characters and confirmation here. Text output is always ASCII.",
   verifyMessageHint: "Place the embedded or clearsigned message in Input, then verify it.", expectedSigner: "Signing key / expected signer (optional for verification)", privateSignerRequired: "Choose an available private signing key.",
   exportPrivate: "Export OpenPGP private key", exportMode: "Private export content", exportFull: "Full", exportMinimal: "Minimal (essential certifications)", keyArmor: "Export key files as ASCII", importPassword: "Imported key passphrase (optional, otherwise Pinentry)",
@@ -117,6 +120,7 @@ const kab: Messages = {
   ...keyKab,
   ...organizationKab,
   ...keyserverKab,
+  ...smartcardKab,
   ...filesKab,
   ...editorKab,
   ...workspaceKab,
@@ -128,7 +132,7 @@ const kab: Messages = {
   ...profilesLiveKab,
   tagline: "Tisura-k. Iznan-k. Tutlayt-ik.", workspace: "Amḍiq n umahil", identities: "Tamagit d tisura", roadmap: "Asenfar", local: "DEG USILKIM · ULAC AḌFAR", language: "Tutlayt",
   preview: "Taskant deg yiminig : awgelhen yesra asnas n tnarit.", classic: "OpenPGP yemṣadan", pqMode: "Deffir n kwantum", classicHint: "Alugen yeldin, s GnuPG.", pqHint: "Amḍiq iman-is, s ML-KEM d ML-DSA.",
-  workspaceTitle: "Tallunt n yiznan s wudem n tbaḍnit", workspaceHint: "Fren tisura-k, syin wgelhen neɣ zmel aḍris neɣ afaylu.", pqNotice: "Amasal Azrem v1 n usekyed · yiwen unermas · ML-KEM-1024 / ML-DSA-87 neɣ ML-KEM-768 / ML-DSA-65 · ulac amṣada d OpenPGP RFC 9980 i wumasal-a ; seqdec tallunt n yimseddayen i OpenPGP PQ.", pgpNotice: "Tisura n Azrem iman-nsent · RSA neɣ Ed25519 / cv25519 · selken adriz n tisura n yimdanen send awgelhen.", recipients: "Inermasen", noKeys: "Ulac tisura. Rnu neɣ kter tamagit deg « Tamagit d tisura ».", signer: "Tasarut n uzmul / uselken", choose: "Fren tasarut", input: "Anekcum", output: "Agmuḍ", signature: "Azmul iman-is",
+  workspaceTitle: "Tallunt n yiznan s wudem n tbaḍnit", workspaceHint: "Fren tisura-k, syin wgelhen neɣ zmel aḍris neɣ afaylu.", pqNotice: "Amasal Azrem PQ v2 · aṭas n yinermasen (1–64) d uwgelhen n yifuyla s uzrig · ML-KEM-1024 / ML-DSA-87 neɣ ML-KEM-768 / ML-DSA-65 (yemṣada d v1) · seqdec tallunt n yimseddayen i OpenPGP PQ.", pgpNotice: "Tisura n Azrem iman-nsent · RSA neɣ Ed25519 / cv25519 · selken adriz n tisura n yimdanen send awgelhen.", recipients: "Inermasen", noKeys: "Ulac tisura. Rnu neɣ kter tamagit deg « Tamagit d tisura ».", signer: "Tasarut n uzmul / uselken", choose: "Fren tasarut", input: "Anekcum", output: "Agmuḍ", signature: "Azmul iman-is",
   inputHint: "Aḍris-ik, neɣ izen s uwgelhen…", signatureHint: "Senṭeḍ azmul dagi i uselken d uḍris aẓayan.", encrypt: "Wgelhen", decrypt: "Kkes awgelhen", sign: "Zmel", verify: "Selken", text: "Aḍris", files: "Ifuyla", filesHint: "Ifuyla alamma 16 Mio. Agmuḍ yesra afaylu amaynut.", fileAction: "Tamhelt", runFile: "Fren afaylu u sekker tamhelt",
   useOutput: "Err-it d anekcum", clear: "Sfeḍ iḍrisen", saveOutput: "Sekles agmuḍ", saveHint: "Seqdec timhal n yifuyla i usifeḍ n yigburen imisinen.", keysTitle: "Tamagit-ik, ddaw usenqed-ik", keysHint: "Adriz yeskanay tasarut. Tasarut tusligt tettwaḥrez s tefyirt-ik tuffirt.", create: "Rnu tamagit", name: "Isem n tmagit", email: "Tansa n imayl", password: "Tafyirt tuffirt", confirm: "Sentem tafyirt tuffirt", passwordHint: "Ma drus 12 n yisekkilen. Ḥrez-itt i tririt n tsarut tusligt.", generate: "Rnu tisura",
   importTitle: "Kter tasarut", importHint: "Tasarut OpenPGP tazayazt neɣ tusligt s ASCII neɣ amisin (afaylu), tamagit PQ tazayazt neɣ tasarut PQ tusligt s uwgelhen.", importKey: "Kter aḍris", importFile: "Kter afaylu", collection: "Agraw n tisura", publicKey: "Tazayazt", privateKey: "Tusligt tella", exportKey: "Sifeḍ tasarut tazayazt", backupKey: "Sekles tasarut tusligt s uwgelhen", exportSave: "Sifeḍ ɣer ufaylu", unlock: "Ldi", lock: "Mdel tiɣimit PQ", locked: "Tiɣimit PQ temdel", unlocked: "Tasarut PQ teldi deg tkatut", selectKey: "Tasarut yettwafernen", refresh: "Smiren",
@@ -139,7 +143,7 @@ const kab: Messages = {
   pqSizeExplanation: "S wudem amezwer : ML-KEM-1024 + ML-DSA-87, taggayt NIST 5, iɣewwaren imeqqranen yettwasumren. 1024 d 87 mačči d teɣzi n tsarut s bits. 768/65 : taggayt NIST 3. Awgelhen n ugbur : tasarut tamṣadant n 256 bits.",
   securityHorizon: "Alamma 2031 : ifran-a ttwaskeyden s yiwellihen yellan deg Tuber 2026, ad ttwalsen uselken s yileqman imaynuten. RSA d ECC ur ḥerzen ara mgal aselkim n kwantum iǧehden. I usekles ɣezzifen, fren iɣewwaren PQ imeqqranen. D iswi n tɣellist, mačči d aḍman n semmus n yiseggasen neɣ d aselkin n usnas.",
   encrypt_sign: "Wgelhen + zmel", decrypt_verify: "Kkes awgelhen + selken", encrypt_symmetric: "Wgelhen s tefyirt tuffirt",
-  pgpOptions: "Iɣewwaren OpenPGP", armorOutput: "Ifuyla n ugmuḍ s ASCII (.asc)", signatureType: "Anaw n uzmul", detached: "Iman-is", embedded: "Yedda deg yizen", clearSignature: "S uḍris yeldin (UTF-8)",
+  pgpOptions: "Iɣewwaren OpenPGP", armorOutput: "Ifuyla n ugmuḍ s ASCII (.asc)", signatureType: "Anaw n uzmul", detached: "Iman-is", embedded: "Yedda deg yizen", clearSignature: "S uḍris yeldin (UTF-8)", extraSigners: "Imazmalen imernanen (aṭas n yizmulen)",
   passwordOptional: "Tafyirt tuffirt OpenPGP (d afran, neɣ Pinentry)", symmetricConfirm: "Sentem i uwgelhen amṣadan", symmetricPasswordHint: "Awgelhen amṣadan yesra tafyirt tuffirt n 12 n yisekkilen neɣ ugar d usentem-is dagi. Iḍrisen ttwaṣifḍen s ASCII.",
   verifyMessageHint: "Err izen s uzmul deg Unekcum, syin selken-it.", expectedSigner: "Tasarut n uzmul / amezmal yettwarǧan (d afran i uselken)", privateSignerRequired: "Fren tasarut tusligt n uzmul yellan.",
   exportPrivate: "Sifeḍ tasarut tusligt OpenPGP", exportMode: "Agbur n usifeḍ uslig", exportFull: "Ummid", exportMinimal: "Adday (iselkinen igejdanen)", keyArmor: "Sifeḍ ifuyla n tisura s ASCII", importPassword: "Tafyirt tuffirt n tsarut yettwaktren (d afran, neɣ Pinentry)",

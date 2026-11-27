@@ -5,9 +5,9 @@ use reqwest::{
     redirect::Policy,
     Url,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     io::Read,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -53,6 +53,50 @@ pub struct KeyserverBatchReport {
     pub server: String,
     pub operation: String,
     pub items: Vec<KeyserverItem>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct WkdPreview {
+    pub email: String,
+    pub method: String,
+    pub url: String,
+    pub certificate: Certificate,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct VksAddressStatus {
+    pub address: String,
+    pub status: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct VksUploadReport {
+    pub server: String,
+    pub fingerprint: String,
+    pub token: String,
+    pub statuses: Vec<VksAddressStatus>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct VksVerifyReport {
+    pub server: String,
+    pub fingerprint: String,
+    pub statuses: Vec<VksAddressStatus>,
+}
+
+#[derive(Deserialize)]
+struct VksUploadResponse {
+    key_fpr: String,
+    token: String,
+    #[serde(default)]
+    status: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+struct VksVerifyResponse {
+    key_fpr: String,
+    #[serde(default)]
+    status: BTreeMap<String, String>,
 }
 
 fn invalid(message: &str) -> Error {
@@ -148,6 +192,253 @@ fn parse_index(server: String, text: &str) -> Result<KeyserverSearch> {
         keys,
         truncated: total > MAX_RESULTS || declared > total,
     })
+}
+
+fn inspect_public_certificate(gpg: &Gpg, data: &[u8]) -> Result<Certificate> {
+    let output = gpg.execute(
+        &[
+            "--with-colons",
+            "--fixed-list-mode",
+            "--import-options",
+            "show-only",
+            "--dry-run",
+            "--import",
+        ],
+        data,
+        None,
+    )?;
+    if !output.success {
+        return Err(Error::Gpg(output.diagnostics));
+    }
+    let listing = String::from_utf8_lossy(&output.data);
+    if listing
+        .lines()
+        .any(|line| line.starts_with("sec:") || line.starts_with("ssb:"))
+    {
+        return Err(invalid("keyservers may only supply public certificates"));
+    }
+    let mut certificates = details::parse(
+        &listing,
+        "",
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs(),
+    );
+    if certificates.len() != 1 {
+        return Err(invalid(
+            "keyserver must return exactly one public certificate",
+        ));
+    }
+    Ok(certificates.remove(0))
+}
+
+fn sha1_digest(data: &[u8]) -> [u8; 20] {
+    let mut h: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    let mut msg = Vec::with_capacity(data.len() + 72);
+    msg.extend_from_slice(data);
+    msg.push(0x80);
+    while (msg.len() % 64) != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bit_len.to_be_bytes());
+    for chunk in msg.chunks_exact(64) {
+        let mut w = [0u32; 80];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([
+                chunk[i * 4],
+                chunk[i * 4 + 1],
+                chunk[i * 4 + 2],
+                chunk[i * 4 + 3],
+            ]);
+        }
+        for i in 16..80 {
+            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e] = h;
+        for (i, &wi) in w.iter().enumerate() {
+            let (f, k) = match i {
+                0..=19 => ((b & c) | ((!b) & d), 0x5A827999),
+                20..=39 => (b ^ c ^ d, 0x6ED9EBA1),
+                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1BBCDC),
+                _ => (b ^ c ^ d, 0xCA62C1D6),
+            };
+            let temp = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(wi);
+            e = d;
+            d = c;
+            c = b.rotate_left(30);
+            b = a;
+            a = temp;
+        }
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+    }
+    let mut out = [0u8; 20];
+    for (i, word) in h.iter().enumerate() {
+        out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());
+    }
+    out
+}
+
+fn zbase32_encode(bytes: &[u8; 20]) -> String {
+    const ALPHABET: &[u8; 32] = b"ybndrfg8ejkmcpqxot1uwisza345h769";
+    let mut out = String::with_capacity(32);
+    let mut buffer: u16 = 0;
+    let mut bits: u8 = 0;
+    for &byte in bytes {
+        buffer = (buffer << 8) | u16::from(byte);
+        bits += 8;
+        while bits >= 5 {
+            bits -= 5;
+            out.push(ALPHABET[((buffer >> bits) & 0x1F) as usize] as char);
+        }
+    }
+    out
+}
+
+pub fn wkd_hash(local_part: &str) -> String {
+    zbase32_encode(&sha1_digest(local_part.to_lowercase().as_bytes()))
+}
+
+fn parse_wkd_email(email: &str) -> Result<(String, String)> {
+    let email = email.trim();
+    if email.len() < 3
+        || email.len() > 254
+        || email.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err(invalid("a valid email address is required for WKD lookup"));
+    }
+    let Some((local, domain)) = email.split_once('@') else {
+        return Err(invalid("a valid email address is required for WKD lookup"));
+    };
+    if local.is_empty()
+        || domain.is_empty()
+        || domain.contains('@')
+        || !domain.contains('.')
+        || domain.starts_with('.')
+        || domain.ends_with('.')
+        || domain.contains("..")
+        || !domain
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
+    {
+        return Err(invalid("a valid email address is required for WKD lookup"));
+    }
+    Ok((local.to_owned(), domain.to_ascii_lowercase()))
+}
+
+fn http_client(user_agent: &str) -> Result<Client> {
+    Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(20))
+        .redirect(Policy::none())
+        .retry(reqwest::retry::never())
+        .user_agent(user_agent)
+        .build()
+        .map_err(network)
+}
+
+pub struct WkdClient {
+    client: Client,
+    #[cfg(test)]
+    test_endpoints: Option<(Url, Url)>,
+}
+
+impl WkdClient {
+    pub fn new() -> Result<Self> {
+        Ok(Self {
+            client: http_client("Azrem WKD client")?,
+            #[cfg(test)]
+            test_endpoints: None,
+        })
+    }
+
+    fn candidate_urls(&self, local: &str, domain: &str) -> Result<[(&'static str, Url); 2]> {
+        let hash = wkd_hash(local);
+        #[cfg(test)]
+        if let Some((adv, dir)) = &self.test_endpoints {
+            let mut adv_url = adv
+                .join(&format!("/.well-known/openpgp/hu/{domain}/{hash}"))
+                .map_err(|_| invalid("invalid WKD URL"))?;
+            adv_url.query_pairs_mut().append_pair("l", local);
+            let mut dir_url = dir
+                .join(&format!("/.well-known/openpgp/hu/{hash}"))
+                .map_err(|_| invalid("invalid WKD URL"))?;
+            dir_url.query_pairs_mut().append_pair("l", local);
+            return Ok([("advanced", adv_url), ("direct", dir_url)]);
+        }
+        let mut adv = Url::parse(&format!(
+            "https://openpgpkey.{domain}/.well-known/openpgp/hu/{domain}/{hash}"
+        ))
+        .map_err(|_| invalid("invalid WKD advanced URL"))?;
+        adv.query_pairs_mut().append_pair("l", local);
+        let mut dir = Url::parse(&format!(
+            "https://{domain}/.well-known/openpgp/hu/{hash}"
+        ))
+        .map_err(|_| invalid("invalid WKD direct URL"))?;
+        dir.query_pairs_mut().append_pair("l", local);
+        Ok([("advanced", adv), ("direct", dir)])
+    }
+
+    fn fetch(&self, gpg: &Gpg, email: &str) -> Result<(WkdPreview, Vec<u8>)> {
+        let (local, domain) = parse_wkd_email(email)?;
+        let normalized = format!("{local}@{domain}");
+        let mut last_error: Option<Error> = None;
+        for (method, url) in self.candidate_urls(&local, &domain)? {
+            let response = match self.client.get(url.clone()).send() {
+                Ok(response) => response,
+                Err(error) => {
+                    last_error = Some(network(error));
+                    continue;
+                }
+            };
+            if response.status() == reqwest::StatusCode::NOT_FOUND {
+                last_error = Some(Error::Network("HTTP 404".into()));
+                continue;
+            }
+            let data = Keyserver::read(response, MAX_KEY)?;
+            let certificate = inspect_public_certificate(gpg, &data)?;
+            return Ok((
+                WkdPreview {
+                    email: normalized,
+                    method: method.into(),
+                    url: url.to_string(),
+                    certificate,
+                },
+                data,
+            ));
+        }
+        Err(last_error.unwrap_or_else(|| Error::Network("WKD lookup failed".into())))
+    }
+
+    pub fn preview(&self, gpg: &Gpg, email: &str) -> Result<WkdPreview> {
+        self.fetch(gpg, email).map(|(preview, _)| preview)
+    }
+
+    pub fn import(&self, gpg: &Gpg, email: &str, fingerprint: &str) -> Result<ImportReport> {
+        super::validate_fingerprint(fingerprint)?;
+        let (preview, data) = self.fetch(gpg, email)?;
+        if !preview
+            .certificate
+            .primary
+            .fingerprint
+            .eq_ignore_ascii_case(fingerprint)
+        {
+            return Err(invalid(
+                "downloaded WKD primary fingerprint does not match the previewed key",
+            ));
+        }
+        gpg.import_with_password(&data, None)
+    }
 }
 
 impl Keyserver {
@@ -264,42 +555,7 @@ impl Keyserver {
             .send()
             .map_err(network)?;
         let data = Self::read(response, MAX_KEY)?;
-        let output = gpg.execute(
-            &[
-                "--with-colons",
-                "--fixed-list-mode",
-                "--import-options",
-                "show-only",
-                "--dry-run",
-                "--import",
-            ],
-            &data,
-            None,
-        )?;
-        if !output.success {
-            return Err(Error::Gpg(output.diagnostics));
-        }
-        let listing = String::from_utf8_lossy(&output.data);
-        if listing
-            .lines()
-            .any(|line| line.starts_with("sec:") || line.starts_with("ssb:"))
-        {
-            return Err(invalid("keyservers may only supply public certificates"));
-        }
-        let mut certificates = details::parse(
-            &listing,
-            "",
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs(),
-        );
-        if certificates.len() != 1 {
-            return Err(invalid(
-                "keyserver must return exactly one public certificate",
-            ));
-        }
-        let certificate = certificates.remove(0);
+        let certificate = inspect_public_certificate(gpg, &data)?;
         if !(certificate
             .primary
             .fingerprint
@@ -380,6 +636,89 @@ impl Keyserver {
             server: self.base.to_string(),
             operation: if publish { "publish" } else { "refresh" }.into(),
             items,
+        })
+    }
+
+    pub fn vks_upload(&self, gpg: &Gpg, fingerprint: &str) -> Result<VksUploadReport> {
+        super::validate_fingerprint(fingerprint)?;
+        let public = gpg.export_public(fingerprint)?;
+        let payload = serde_json::to_vec(&serde_json::json!({ "keytext": public }))?;
+        let response = self
+            .client
+            .post(self.endpoint("/vks/v1/upload"))
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(payload)
+            .send()
+            .map_err(network)?;
+        let bytes = Self::read(response, 64 * 1024)?;
+        let parsed: VksUploadResponse = serde_json::from_slice(&bytes)
+            .map_err(|_| invalid("invalid VKS upload response"))?;
+        if !parsed.key_fpr.eq_ignore_ascii_case(fingerprint) {
+            return Err(invalid(
+                "VKS server returned a different fingerprint than the uploaded key",
+            ));
+        }
+        if parsed.token.trim().is_empty() || parsed.token.len() > 4096 {
+            return Err(invalid("invalid VKS verification token"));
+        }
+        let statuses = parsed
+            .status
+            .into_iter()
+            .map(|(address, status)| VksAddressStatus { address, status })
+            .collect();
+        Ok(VksUploadReport {
+            server: self.base.to_string(),
+            fingerprint: parsed.key_fpr.to_ascii_uppercase(),
+            token: parsed.token,
+            statuses,
+        })
+    }
+
+    pub fn vks_request_verify(
+        &self,
+        token: &str,
+        addresses: &[String],
+        locale: Option<&str>,
+    ) -> Result<VksVerifyReport> {
+        let token = token.trim();
+        if token.is_empty() || token.len() > 4096 || token.chars().any(char::is_control) {
+            return Err(invalid("invalid VKS verification token"));
+        }
+        if addresses.is_empty() || addresses.len() > 32 {
+            return Err(invalid("select between 1 and 32 email addresses to verify"));
+        }
+        let mut clean_addresses = Vec::with_capacity(addresses.len());
+        for address in addresses {
+            let (local, domain) = parse_wkd_email(address)?;
+            clean_addresses.push(format!("{local}@{domain}"));
+        }
+        let mut body = serde_json::json!({
+            "token": token,
+            "addresses": clean_addresses,
+        });
+        if let Some(locale) = locale.map(str::trim).filter(|s| !s.is_empty() && s.len() <= 16) {
+            body["locale"] = serde_json::json!([locale]);
+        }
+        let payload = serde_json::to_vec(&body)?;
+        let response = self
+            .client
+            .post(self.endpoint("/vks/v1/request-verify"))
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(payload)
+            .send()
+            .map_err(network)?;
+        let bytes = Self::read(response, 64 * 1024)?;
+        let parsed: VksVerifyResponse = serde_json::from_slice(&bytes)
+            .map_err(|_| invalid("invalid VKS verification response"))?;
+        let statuses = parsed
+            .status
+            .into_iter()
+            .map(|(address, status)| VksAddressStatus { address, status })
+            .collect();
+        Ok(VksVerifyReport {
+            server: self.base.to_string(),
+            fingerprint: parsed.key_fpr.to_ascii_uppercase(),
+            statuses,
         })
     }
 }
@@ -680,5 +1019,212 @@ mod tests {
                 .args(["--kill", "gpg-agent"])
                 .status();
         }
+    }
+
+    #[test]
+    fn wkd_hash_and_email_validation_follow_spec() {
+        // Official draft-koch-openpgp-webkey-service test vector: Joe.Doe@Example.ORG
+        assert_eq!(wkd_hash("Joe.Doe"), "iy9q119eutrkn8s1mk4r39qejnbu3n5q");
+        assert_eq!(wkd_hash("joe.doe"), "iy9q119eutrkn8s1mk4r39qejnbu3n5q");
+        assert_eq!(
+            parse_wkd_email("  Joe.Doe@Example.ORG ").unwrap(),
+            ("Joe.Doe".into(), "example.org".into())
+        );
+        for bad in [
+            "",
+            "no-at-sign",
+            "@example.org",
+            "alice@",
+            "alice@localhost",
+            "alice@bad..example.org",
+            "alice@example.org/path",
+            "alice@ex ample.org",
+            "alice\n@example.org",
+        ] {
+            assert!(parse_wkd_email(bad).is_err(), "should reject {bad:?}");
+        }
+    }
+
+    fn serve_once(status: u16, body: Vec<u8>) -> (Url, thread::JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        let worker = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request = String::new();
+            let mut content_length = 0usize;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() == 0 {
+                    break;
+                }
+                if let Some((name, value)) = line.split_once(':') {
+                    if name.eq_ignore_ascii_case("content-length") {
+                        content_length = value.trim().parse().unwrap_or(0);
+                    }
+                }
+                request.push_str(&line);
+                if line == "\r\n" || line == "\n" {
+                    break;
+                }
+            }
+            if content_length > 0 {
+                let mut payload = vec![0u8; content_length];
+                reader.read_exact(&mut payload).unwrap();
+                request.push_str(&String::from_utf8_lossy(&payload));
+            }
+            let header = format!(
+                "HTTP/1.1 {status} OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            stream.write_all(header.as_bytes()).unwrap();
+            stream.write_all(&body).unwrap();
+            request
+        });
+        (url, worker)
+    }
+
+    #[test]
+    fn wkd_falls_back_to_direct_previews_without_import_and_imports_verified_fingerprint() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = Gpg::new(directory.path().join("source")).unwrap();
+        let target = Gpg::new(directory.path().join("target")).unwrap();
+        let password = "wkd-test-passphrase-2026";
+        source
+            .generate("Joe Doe", "Joe.Doe@Example.ORG", password, Profile::Curve25519)
+            .unwrap();
+        let fingerprint = source.keys().unwrap()[0].fingerprint.clone();
+        let public = source.export_public(&fingerprint).unwrap().into_bytes();
+
+        // Advanced returns 404 -> falls back to direct and returns preview without mutating keyring.
+        let (adv_url, adv_worker) = serve_once(404, Vec::new());
+        let (dir_url, dir_worker) = serve_once(200, public.clone());
+        let client = WkdClient {
+            client: http_client("Azrem WKD test").unwrap(),
+            test_endpoints: Some((adv_url, dir_url)),
+        };
+        let preview = client.preview(&target, "Joe.Doe@Example.ORG").unwrap();
+        assert_eq!(preview.method, "direct");
+        assert_eq!(preview.certificate.primary.fingerprint, fingerprint);
+        assert!(target.keys().unwrap().is_empty());
+        let adv_req = adv_worker.join().unwrap();
+        let dir_req = dir_worker.join().unwrap();
+        assert!(adv_req.contains(
+            "/.well-known/openpgp/hu/example.org/iy9q119eutrkn8s1mk4r39qejnbu3n5q?l=Joe.Doe"
+        ));
+        assert!(dir_req.contains(
+            "/.well-known/openpgp/hu/iy9q119eutrkn8s1mk4r39qejnbu3n5q?l=Joe.Doe"
+        ));
+
+        // Mismatched fingerprint on import is refused.
+        let (adv_url, adv_worker) = serve_once(200, public.clone());
+        let (dir_url, _) = serve_once(404, Vec::new());
+        let client = WkdClient {
+            client: http_client("Azrem WKD test").unwrap(),
+            test_endpoints: Some((adv_url, dir_url)),
+        };
+        assert!(client
+            .import(&target, "Joe.Doe@Example.ORG", &"A".repeat(40))
+            .is_err());
+        adv_worker.join().unwrap();
+        assert!(target.keys().unwrap().is_empty());
+
+        // Matching fingerprint imports cleanly.
+        let (adv_url, adv_worker) = serve_once(200, public);
+        let (dir_url, _) = serve_once(404, Vec::new());
+        let client = WkdClient {
+            client: http_client("Azrem WKD test").unwrap(),
+            test_endpoints: Some((adv_url, dir_url)),
+        };
+        let report = client
+            .import(&target, "Joe.Doe@Example.ORG", &fingerprint)
+            .unwrap();
+        assert_eq!(report.imported, 1);
+        assert_eq!(report.secret_imported, 0);
+        adv_worker.join().unwrap();
+        assert_eq!(target.keys().unwrap().len(), 1);
+
+        for home in ["source", "target"] {
+            let _ = std::process::Command::new("gpgconf")
+                .arg("--homedir")
+                .arg(directory.path().join(home))
+                .args(["--kill", "gpg-agent"])
+                .status();
+        }
+    }
+
+    #[test]
+    fn vks_upload_and_request_verify_validate_fingerprint_and_statuses() {
+        let directory = tempfile::tempdir().unwrap();
+        let gpg = Gpg::new(directory.path().join("gpg")).unwrap();
+        gpg.generate(
+            "VKS User",
+            "vks@example.org",
+            "vks-test-passphrase-2026",
+            Profile::Curve25519,
+        )
+        .unwrap();
+        let fpr = gpg.keys().unwrap()[0].fingerprint.clone();
+
+        // Successful upload
+        let body = serde_json::to_vec(&serde_json::json!({
+            "key_fpr": fpr,
+            "token": "tok-12345",
+            "status": { "vks@example.org": "unpublished" }
+        }))
+        .unwrap();
+        let (server, worker) = reply(200, body);
+        let uploaded = server.vks_upload(&gpg, &fpr).unwrap();
+        let req = worker.join().unwrap();
+        assert!(req.starts_with("POST /vks/v1/upload "));
+        assert!(req.contains("BEGIN PGP PUBLIC KEY BLOCK"));
+        assert_eq!(uploaded.fingerprint, fpr);
+        assert_eq!(uploaded.token, "tok-12345");
+        assert_eq!(
+            uploaded.statuses,
+            vec![VksAddressStatus {
+                address: "vks@example.org".into(),
+                status: "unpublished".into()
+            }]
+        );
+
+        // Mismatched fingerprint in upload response is rejected
+        let bad_body = serde_json::to_vec(&serde_json::json!({
+            "key_fpr": "F".repeat(40),
+            "token": "tok-bad",
+            "status": {}
+        }))
+        .unwrap();
+        let (server, worker) = reply(200, bad_body);
+        assert!(server.vks_upload(&gpg, &fpr).is_err());
+        worker.join().unwrap();
+
+        // Request verify sends token, addresses and locale
+        let verify_body = serde_json::to_vec(&serde_json::json!({
+            "key_fpr": fpr,
+            "status": { "vks@example.org": "pending" }
+        }))
+        .unwrap();
+        let (server, worker) = reply(200, verify_body);
+        let verified = server
+            .vks_request_verify("tok-12345", &["vks@example.org".into()], Some("fr"))
+            .unwrap();
+        let req = worker.join().unwrap();
+        assert!(req.starts_with("POST /vks/v1/request-verify "));
+        assert!(req.contains("\"token\":\"tok-12345\""));
+        assert!(req.contains("\"locale\":[\"fr\"]"));
+        assert_eq!(
+            verified.statuses,
+            vec![VksAddressStatus {
+                address: "vks@example.org".into(),
+                status: "pending".into()
+            }]
+        );
+
+        let _ = std::process::Command::new("gpgconf")
+            .arg("--homedir")
+            .arg(directory.path().join("gpg"))
+            .args(["--kill", "gpg-agent"])
+            .status();
     }
 }
