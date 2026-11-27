@@ -108,9 +108,9 @@ test("Nord styles all pages with polar-night surfaces and local Plex fonts",asyn
   await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:"/tmp/opencode/azrem-nord-theme.png"});await page.reload();await expect(page.locator("#theme-select")).toHaveValue("nord");
 });
 
-test("Djurdjura styles all pages with twilight indigo surfaces, amber accents and local Plex fonts",async({page})=>{
-  await desktop(page);await page.goto("/");await expect(page.locator("#input")).toBeEnabled();await page.locator("#theme-select").selectOption("djurdjura");await expect(page.locator("html")).toHaveCSS("background-color","rgb(20, 17, 36)");await expect(page.locator("body")).toHaveCSS("font-family",/IBM Plex Sans/);await expect(page.locator("footer code")).toHaveCSS("font-family",/IBM Plex Mono/);await expect(page.locator('[data-action="encrypt"]')).toHaveCSS("border-radius","8px");
-  for(const name of ["identities","organization","keyservers","workspaceProfiles","engines","roadmap","workspace"]){await page.locator(`[data-page="${name}"]`).click();const colors=await page.locator("main .panel").evaluateAll(es=>es.map(e=>getComputedStyle(e).backgroundColor));expect(colors.every(c=>c==="rgb(30, 25, 53)"),name).toBe(true);}
+test("Djurdjura styles all pages with twilight indigo surfaces, frosted glass, amber accents and local Plex fonts",async({page})=>{
+  await desktop(page);await page.goto("/");await expect(page.locator("#input")).toBeEnabled();await page.locator("#theme-select").selectOption("djurdjura");await expect(page.locator("html")).toHaveCSS("background-color","rgb(18, 15, 33)");await expect(page.locator("body")).toHaveCSS("font-family",/IBM Plex Sans/);await expect(page.locator("footer code")).toHaveCSS("font-family",/IBM Plex Mono/);await expect(page.locator('[data-action="encrypt"]')).toHaveCSS("border-radius","9px");
+  for(const name of ["identities","organization","keyservers","workspaceProfiles","engines","roadmap","workspace"]){await page.locator(`[data-page="${name}"]`).click();const styles=await page.locator("main .panel").evaluateAll(es=>es.map(e=>({bg:getComputedStyle(e).backgroundColor,blur:getComputedStyle(e).backdropFilter})));expect(styles.every(s=>s.bg==="rgba(28, 22, 50, 0.78)"&&s.blur.includes("blur(16px)")),name).toBe(true);}
   await page.reload();await expect(page.locator("#theme-select")).toHaveValue("djurdjura");
 });
 
