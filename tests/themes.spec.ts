@@ -108,13 +108,19 @@ test("Nord styles all pages with polar-night surfaces and local Plex fonts",asyn
   await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:"/tmp/opencode/azrem-nord-theme.png"});await page.reload();await expect(page.locator("#theme-select")).toHaveValue("nord");
 });
 
-test("all five skins switch without losing live fields or leaking palette state",async({page})=>{
+test("Djurdjura styles all pages with twilight indigo surfaces, amber accents and local Plex fonts",async({page})=>{
+  await desktop(page);await page.goto("/");await expect(page.locator("#input")).toBeEnabled();await page.locator("#theme-select").selectOption("djurdjura");await expect(page.locator("html")).toHaveCSS("background-color","rgb(20, 17, 36)");await expect(page.locator("body")).toHaveCSS("font-family",/IBM Plex Sans/);await expect(page.locator("footer code")).toHaveCSS("font-family",/IBM Plex Mono/);await expect(page.locator('[data-action="encrypt"]')).toHaveCSS("border-radius","8px");
+  for(const name of ["identities","organization","keyservers","workspaceProfiles","engines","roadmap","workspace"]){await page.locator(`[data-page="${name}"]`).click();const colors=await page.locator("main .panel").evaluateAll(es=>es.map(e=>getComputedStyle(e).backgroundColor));expect(colors.every(c=>c==="rgb(30, 25, 53)"),name).toBe(true);}
+  await page.reload();await expect(page.locator("#theme-select")).toHaveValue("djurdjura");
+});
+
+test("all six skins switch without losing live fields or leaking palette state",async({page})=>{
   await desktop(page);await page.goto("/");await expect(page.locator("#input")).toBeEnabled();await page.locator("#input").fill("cross-theme draft");await page.locator("#pgp-options > summary").click();await page.locator("#operation-password").fill("cross-theme fixture phrase");await page.evaluate(()=>{(window as any).themeInput=document.getElementById("input");});
-  for(const theme of ["fluent","high-contrast","nord","material","azrem","nord","high-contrast","fluent","azrem"]){await page.locator("#theme-select").selectOption(theme);await expect(page.locator("html")).toHaveAttribute("data-theme",theme);await expect(page.locator("#input")).toHaveValue("cross-theme draft");await expect(page.locator("#operation-password")).toHaveValue("cross-theme fixture phrase");expect(await page.evaluate(()=>(window as any).themeInput===document.getElementById("input"))).toBe(true);}
+  for(const theme of ["fluent","high-contrast","nord","djurdjura","material","azrem","djurdjura","nord","high-contrast","fluent","azrem"]){await page.locator("#theme-select").selectOption(theme);await expect(page.locator("html")).toHaveAttribute("data-theme",theme);await expect(page.locator("#input")).toHaveValue("cross-theme draft");await expect(page.locator("#operation-password")).toHaveValue("cross-theme fixture phrase");expect(await page.evaluate(()=>(window as any).themeInput===document.getElementById("input"))).toBe(true);}
   await expect(page.locator("html")).toHaveCSS("background-color","rgb(16, 21, 28)");await expect(page.locator("#input")).toHaveCSS("font-size","13px");await expect(page.locator("#window-titlebar")).toBeHidden();
 });
 
-for(const theme of ["fluent","high-contrast","nord"]){
+for(const theme of ["fluent","high-contrast","nord","djurdjura"]){
   test(`${theme} supplies themed confirmations and preserves native window guards`,async({page})=>{
     await desktop(page);await page.goto("/");await expect(page.locator("#input")).toBeEnabled();await page.locator("#theme-select").selectOption(theme);await page.locator("#input").fill("protected draft");await page.locator("#close-document").click();await expect(page.getByRole("dialog",{name:"Confirmation"})).toBeVisible();await page.getByRole("button",{name:"Annuler",exact:true}).click();await expect(page.locator("#input")).toHaveValue("protected draft");
     await page.getByRole("button",{name:"Agrandir",exact:true}).click();await page.getByRole("button",{name:"Restaurer",exact:true}).click();await page.evaluate(()=>{(window as any).batchRunning=true;});await page.getByRole("button",{name:"Fermer",exact:true}).click();expect(await page.evaluate(()=>(window as any).destroyedWindows)).toBe(0);

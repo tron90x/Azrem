@@ -56,6 +56,7 @@ import "@fontsource/ibm-plex-sans/latin-ext-600.css";
 import "@fontsource/ibm-plex-mono/latin-400.css";
 import "@fontsource/ibm-plex-mono/latin-ext-400.css";
 import "./nord.css";
+import "./djurdjura.css";
 import "./window-chrome.css";
 
 type Mode = "openpgp" | "pq";
@@ -296,7 +297,7 @@ function render() {
     ${!desktop ? `<div class="preview" role="note">${m.preview}</div>` : ""}<main>${page === "workspace" ? workspace() : page === "identities" ? identities() : page === "organization" ? organizationHtml(organizationData(), groupStates(), keys(), mode, editingGroup, editingCategory, m, desktop && !busy) : page === "keyservers" ? keyserversHtml(keyserverState, keys(), markedKeys, mode === "openpgp", m, desktop && !busy) : page === "workspaceProfiles" ? workspaceHtml(workspaceData(), profileParent, backupPath, backupPreview, backupReport, m, language, desktop && !busy) + applicationHtml(applicationStatus,vaultEditor,m,disabled(),snapshot.generation_profiles||previewProfiles) + interchangeHtml() : page === "engines" ? enginesHtml(engineState, m, language, desktop && !busy, mode === "openpgp") : roadmap()}</main>
     <footer><div id="status" class="status ${status.key === "error" ? "error" : status.key === "valid" ? "success" : status.key === "unverified" ? "warning" : ""}" role="status" aria-live="polite"><span class="dot"></span><span>${busy ? m.busy : `${m[status.key]} ${escape(status.detail)}`}</span></div><code>${mode === "pq" ? "AZREM PQ v1" : "OPENPGP"}</code></footer></div>`;
   let chrome=document.getElementById("window-chrome-host");if(!chrome){chrome=document.createElement("div");chrome.id="window-chrome-host";app.before(chrome);}chrome.innerHTML=windowChromeHtml(m,appVersion,desktop);
-  const themeLabels:Record<ThemeId,string>={azrem:m.themeDefault,material:m.themeMaterial,fluent:m.themeFluent,"high-contrast":m.themeContrast,nord:m.themeNord};
+  const themeLabels:Record<ThemeId,string>={azrem:m.themeDefault,material:m.themeMaterial,fluent:m.themeFluent,"high-contrast":m.themeContrast,nord:m.themeNord,djurdjura:m.themeDjurdjura};
   const appearance=document.createElement("div");appearance.className="appearance-setting";appearance.innerHTML=`<label for="theme-select">${m.theme}</label><select id="theme-select" title="${escape(m.themeHelp)}">${themeIds.map(id=>`<option value="${id}">${escape(themeLabels[id])}</option>`).join("")}</select>`;document.querySelector(".sidebar-bottom")!.append(appearance);
   if(page==="roadmap")document.querySelector("main")!.insertAdjacentHTML("beforeend",fontNoticeHtml(m));
   if(page==="workspaceProfiles"){const host=document.createElement("div");host.id="browser-bridge-host";document.querySelector("main")!.append(host);updateBrowserBridgePanel();}

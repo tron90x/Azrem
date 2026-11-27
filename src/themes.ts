@@ -1,5 +1,5 @@
 /** Closed theme IDs; appearance never becomes executable profile/module data. */
-export const themeIds=["azrem","material","fluent","high-contrast","nord"] as const;
+export const themeIds=["azrem","material","fluent","high-contrast","nord","djurdjura"] as const;
 export type ThemeId=typeof themeIds[number];
 export const usesCustomChrome=(theme:ThemeId)=>theme!=="azrem";
 export const parseTheme=(value:unknown):ThemeId=>themeIds.includes(value as ThemeId)?value as ThemeId:"azrem";
