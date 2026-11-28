@@ -11,6 +11,11 @@ use chacha20poly1305::{
 };
 use ed25519_dalek::{Signer as _, SigningKey as EdSigningKey, VerifyingKey as EdVerifyingKey};
 use hkdf::Hkdf;
+use slh_dsa::{
+    signature::{Keypair as _, RandomizedSigner as _, Verifier as _},
+    Sha2_256f, Signature as SlhSignature, SigningKey as SlhSigningKey,
+    VerifyingKey as SlhVerifyingKey,
+};
 use x25519_dalek::{PublicKey as X25519Public, StaticSecret as X25519Secret};
 use pqcrypto_traits::{
     kem::{Ciphertext as _, PublicKey as _, SecretKey as _, SharedSecret as _},
@@ -41,6 +46,7 @@ pub enum Profile {
     #[default]
     Maximum,
     HybridMaximum,
+    ArchivalSlhDsa,
 }
 
 impl Profile {
@@ -49,6 +55,7 @@ impl Profile {
             "mlkem768_mldsa65" => Ok(Self::Standard),
             "mlkem1024_mldsa87" => Ok(Self::Maximum),
             "x25519_mlkem1024_ed25519_mldsa87" => Ok(Self::HybridMaximum),
+            "x25519_mlkem1024_slhdsa_sha2_256f" => Ok(Self::ArchivalSlhDsa),
             _ => Err(invalid("unsupported PQ generation profile")),
         }
     }
@@ -58,6 +65,7 @@ impl Profile {
             "ML-KEM-768/ML-DSA-65" => Ok(Self::Standard),
             "ML-KEM-1024/ML-DSA-87" => Ok(Self::Maximum),
             "X25519+ML-KEM-1024/Ed25519+ML-DSA-87" => Ok(Self::HybridMaximum),
+            "X25519+ML-KEM-1024/SLH-DSA-SHA2-256f" => Ok(Self::ArchivalSlhDsa),
             _ => Err(invalid("unsupported PQ identity suite")),
         }
     }
@@ -67,6 +75,7 @@ impl Profile {
             Self::Standard => "ML-KEM-768/ML-DSA-65",
             Self::Maximum => "ML-KEM-1024/ML-DSA-87",
             Self::HybridMaximum => "X25519+ML-KEM-1024/Ed25519+ML-DSA-87",
+            Self::ArchivalSlhDsa => "X25519+ML-KEM-1024/SLH-DSA-SHA2-256f",
         }
     }
 
@@ -74,7 +83,9 @@ impl Profile {
         match self {
             Self::Standard => "ML-KEM-768/HKDF-SHA256/XChaCha20Poly1305",
             Self::Maximum => "ML-KEM-1024/HKDF-SHA256/XChaCha20Poly1305",
-            Self::HybridMaximum => "X25519+ML-KEM-1024/HKDF-SHA256/XChaCha20Poly1305",
+            Self::HybridMaximum | Self::ArchivalSlhDsa => {
+                "X25519+ML-KEM-1024/HKDF-SHA256/XChaCha20Poly1305"
+            }
         }
     }
 
@@ -83,6 +94,7 @@ impl Profile {
             Self::Standard => "ML-DSA-65",
             Self::Maximum => "ML-DSA-87",
             Self::HybridMaximum => "Ed25519+ML-DSA-87",
+            Self::ArchivalSlhDsa => "SLH-DSA-SHA2-256f",
         }
     }
 
@@ -107,6 +119,13 @@ impl Profile {
                 32 + pqcrypto_mlkem::mlkem1024::public_key_bytes(),
                 "Ed25519+ML-DSA-87",
                 32 + pqcrypto_mldsa::mldsa87::public_key_bytes(),
+                5,
+            ),
+            Self::ArchivalSlhDsa => (
+                "X25519+ML-KEM-1024",
+                32 + pqcrypto_mlkem::mlkem1024::public_key_bytes(),
+                "SLH-DSA-SHA2-256f",
+                64,
                 5,
             ),
         };
@@ -151,7 +170,7 @@ fn kem_keypair(profile: Profile) -> (Vec<u8>, Zeroizing<Vec<u8>>) {
             let (pk, sk) = pqcrypto_mlkem::mlkem1024::keypair();
             (pk.as_bytes().to_vec(), Zeroizing::new(sk.as_bytes().to_vec()))
         }
-        Profile::HybridMaximum => {
+        Profile::HybridMaximum | Profile::ArchivalSlhDsa => {
             let x_sk = X25519Secret::random_from_rng(OsRng);
             let x_pk = X25519Public::from(&x_sk);
             let (pq_pk, pq_sk) = pqcrypto_mlkem::mlkem1024::keypair();
@@ -174,7 +193,7 @@ fn kem_validate_public(profile: Profile, bytes: &[u8]) -> Result<()> {
         Profile::Maximum => pqcrypto_mlkem::mlkem1024::PublicKey::from_bytes(bytes)
             .map(|_| ())
             .map_err(|_| invalid("invalid ML-KEM public key")),
-        Profile::HybridMaximum => {
+        Profile::HybridMaximum | Profile::ArchivalSlhDsa => {
             if bytes.len() != 32 + pqcrypto_mlkem::mlkem1024::public_key_bytes() {
                 return Err(invalid("invalid hybrid KEM public key length"));
             }
@@ -202,7 +221,7 @@ fn kem_encapsulate(profile: Profile, pk_bytes: &[u8]) -> Result<(Zeroizing<Vec<u
             let (shared, ct) = pqcrypto_mlkem::mlkem1024::encapsulate(&pk);
             Ok((Zeroizing::new(shared.as_bytes().to_vec()), ct.as_bytes().to_vec()))
         }
-        Profile::HybridMaximum => {
+        Profile::HybridMaximum | Profile::ArchivalSlhDsa => {
             if pk_bytes.len() != 32 + pqcrypto_mlkem::mlkem1024::public_key_bytes() {
                 return Err(invalid("invalid hybrid KEM public key"));
             }
@@ -262,7 +281,7 @@ fn kem_decapsulate(
                     .to_vec(),
             ))
         }
-        Profile::HybridMaximum => {
+        Profile::HybridMaximum | Profile::ArchivalSlhDsa => {
             if sk_bytes.len() != 32 + pqcrypto_mlkem::mlkem1024::secret_key_bytes()
                 || ct_bytes.len() != 32 + pqcrypto_mlkem::mlkem1024::ciphertext_bytes()
                 || pk_bytes.len() != 32 + pqcrypto_mlkem::mlkem1024::public_key_bytes()
@@ -323,6 +342,12 @@ fn sign_keypair(profile: Profile) -> (Vec<u8>, Zeroizing<Vec<u8>>) {
             sk.extend_from_slice(pq_sk.as_bytes());
             (pk, sk)
         }
+        Profile::ArchivalSlhDsa => {
+            let mut rng = OsRng;
+            let sk = SlhSigningKey::<Sha2_256f>::new(&mut rng);
+            let vk = sk.verifying_key();
+            (vk.to_bytes().to_vec(), Zeroizing::new(sk.to_bytes().to_vec()))
+        }
     }
 }
 
@@ -347,6 +372,9 @@ fn sign_validate_public(profile: Profile, bytes: &[u8]) -> Result<()> {
                 .map(|_| ())
                 .map_err(|_| invalid("invalid ML-DSA public key"))
         }
+        Profile::ArchivalSlhDsa => SlhVerifyingKey::<Sha2_256f>::try_from(bytes)
+            .map(|_| ())
+            .map_err(|_| invalid("invalid SLH-DSA public key")),
     }
 }
 
@@ -382,6 +410,13 @@ fn sign_detached(profile: Profile, msg: &[u8], sk_bytes: &[u8]) -> Result<Vec<u8
             out.extend_from_slice(&ed_sig.to_bytes());
             out.extend_from_slice(pq_sig.as_bytes());
             Ok(out)
+        }
+        Profile::ArchivalSlhDsa => {
+            let sk = SlhSigningKey::<Sha2_256f>::try_from(sk_bytes)
+                .map_err(|_| invalid("invalid SLH-DSA signing key"))?;
+            let mut rng = OsRng;
+            let sig = sk.sign_with_rng(&mut rng, msg);
+            Ok(sig.to_bytes().to_vec())
         }
     }
 }
@@ -429,6 +464,13 @@ fn verify_detached(profile: Profile, msg: &[u8], sig_bytes: &[u8], pk_bytes: &[u
             pqcrypto_mldsa::mldsa87::verify_detached_signature(&pq_sig, msg, &pq_pk)
                 .map_err(|_| Error::Authentication)
         }
+        Profile::ArchivalSlhDsa => {
+            let vk = SlhVerifyingKey::<Sha2_256f>::try_from(pk_bytes)
+                .map_err(|_| invalid("invalid SLH-DSA public key"))?;
+            let sig = SlhSignature::<Sha2_256f>::try_from(sig_bytes)
+                .map_err(|_| invalid("invalid SLH-DSA signature bytes"))?;
+            vk.verify(msg, &sig).map_err(|_| Error::Authentication)
+        }
     }
 }
 
@@ -438,6 +480,11 @@ pub fn generation_profiles() -> Vec<GenerationProfile> {
         (
             Profile::HybridMaximum,
             "x25519_mlkem1024_ed25519_mldsa87",
+            false,
+        ),
+        (
+            Profile::ArchivalSlhDsa,
+            "x25519_mlkem1024_slhdsa_sha2_256f",
             false,
         ),
         (Profile::Standard, "mlkem768_mldsa65", false),
@@ -1303,7 +1350,8 @@ mod tests {
             let opposite = match profile {
                 Profile::Standard => Profile::Maximum,
                 Profile::Maximum => Profile::HybridMaximum,
-                Profile::HybridMaximum => Profile::Standard,
+                Profile::HybridMaximum => Profile::ArchivalSlhDsa,
+                Profile::ArchivalSlhDsa => Profile::Standard,
             };
             let mut changed: serde_json::Value = serde_json::from_str(&encrypted).unwrap();
             changed["header"]["suite"] = opposite.message_suite().into();
@@ -1537,5 +1585,25 @@ mod tests {
         raw_sig2[100] ^= 0x80;
         sig_mldsa.signature = B64.encode(&raw_sig2);
         assert!(verify(&hybrid.public, b"signed hybrid message", &serde_json::to_string(&sig_mldsa).unwrap()).is_err());
+    }
+
+    #[test]
+    fn slh_dsa_fips205_archival_profile_roundtrip_and_tamper_rejection() {
+        let archival = generate_with_profile("Archival SLH-DSA", Profile::ArchivalSlhDsa).unwrap();
+        assert_eq!(decode(&archival.public.kem).unwrap().len(), 32 + 1568);
+        assert_eq!(decode(&archival.public.signing).unwrap().len(), 64);
+
+        let locked = seal(&archival, "slh-dsa-strong-passphrase").unwrap();
+        let unlocked = unlock(&locked, "slh-dsa-strong-passphrase").unwrap();
+
+        let ct = encrypt_many(&[&archival.public], b"long-term archival payload").unwrap();
+        assert_eq!(
+            decrypt(&unlocked, &ct).unwrap().as_slice(),
+            b"long-term archival payload"
+        );
+
+        let sig_json = sign(&unlocked, b"FIPS 205 hash-based signature").unwrap();
+        verify(&archival.public, b"FIPS 205 hash-based signature", &sig_json).unwrap();
+        assert!(verify(&archival.public, b"tampered message", &sig_json).is_err());
     }
 }
