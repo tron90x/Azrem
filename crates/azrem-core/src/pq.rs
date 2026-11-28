@@ -47,6 +47,7 @@ pub enum Profile {
     Maximum,
     HybridMaximum,
     ArchivalSlhDsa,
+    CodeBasedHqc,
 }
 
 impl Profile {
@@ -56,6 +57,7 @@ impl Profile {
             "mlkem1024_mldsa87" => Ok(Self::Maximum),
             "x25519_mlkem1024_ed25519_mldsa87" => Ok(Self::HybridMaximum),
             "x25519_mlkem1024_slhdsa_sha2_256f" => Ok(Self::ArchivalSlhDsa),
+            "x25519_hqc256_slhdsa_sha2_256f" => Ok(Self::CodeBasedHqc),
             _ => Err(invalid("unsupported PQ generation profile")),
         }
     }
@@ -66,6 +68,7 @@ impl Profile {
             "ML-KEM-1024/ML-DSA-87" => Ok(Self::Maximum),
             "X25519+ML-KEM-1024/Ed25519+ML-DSA-87" => Ok(Self::HybridMaximum),
             "X25519+ML-KEM-1024/SLH-DSA-SHA2-256f" => Ok(Self::ArchivalSlhDsa),
+            "X25519+HQC-256/SLH-DSA-SHA2-256f" => Ok(Self::CodeBasedHqc),
             _ => Err(invalid("unsupported PQ identity suite")),
         }
     }
@@ -76,6 +79,7 @@ impl Profile {
             Self::Maximum => "ML-KEM-1024/ML-DSA-87",
             Self::HybridMaximum => "X25519+ML-KEM-1024/Ed25519+ML-DSA-87",
             Self::ArchivalSlhDsa => "X25519+ML-KEM-1024/SLH-DSA-SHA2-256f",
+            Self::CodeBasedHqc => "X25519+HQC-256/SLH-DSA-SHA2-256f",
         }
     }
 
@@ -86,6 +90,7 @@ impl Profile {
             Self::HybridMaximum | Self::ArchivalSlhDsa => {
                 "X25519+ML-KEM-1024/HKDF-SHA256/XChaCha20Poly1305"
             }
+            Self::CodeBasedHqc => "X25519+HQC-256/HKDF-SHA256/XChaCha20Poly1305",
         }
     }
 
@@ -94,7 +99,7 @@ impl Profile {
             Self::Standard => "ML-DSA-65",
             Self::Maximum => "ML-DSA-87",
             Self::HybridMaximum => "Ed25519+ML-DSA-87",
-            Self::ArchivalSlhDsa => "SLH-DSA-SHA2-256f",
+            Self::ArchivalSlhDsa | Self::CodeBasedHqc => "SLH-DSA-SHA2-256f",
         }
     }
 
@@ -124,6 +129,13 @@ impl Profile {
             Self::ArchivalSlhDsa => (
                 "X25519+ML-KEM-1024",
                 32 + pqcrypto_mlkem::mlkem1024::public_key_bytes(),
+                "SLH-DSA-SHA2-256f",
+                64,
+                5,
+            ),
+            Self::CodeBasedHqc => (
+                "X25519+HQC-256",
+                32 + pqcrypto_hqc::hqc256::public_key_bytes(),
                 "SLH-DSA-SHA2-256f",
                 64,
                 5,
@@ -182,6 +194,18 @@ fn kem_keypair(profile: Profile) -> (Vec<u8>, Zeroizing<Vec<u8>>) {
             sk.extend_from_slice(pq_sk.as_bytes());
             (pk, sk)
         }
+        Profile::CodeBasedHqc => {
+            let x_sk = X25519Secret::random_from_rng(OsRng);
+            let x_pk = X25519Public::from(&x_sk);
+            let (hqc_pk, hqc_sk) = pqcrypto_hqc::hqc256::keypair();
+            let mut pk = Vec::with_capacity(32 + hqc_pk.as_bytes().len());
+            pk.extend_from_slice(x_pk.as_bytes());
+            pk.extend_from_slice(hqc_pk.as_bytes());
+            let mut sk = Zeroizing::new(Vec::with_capacity(32 + hqc_sk.as_bytes().len()));
+            sk.extend_from_slice(&x_sk.to_bytes());
+            sk.extend_from_slice(hqc_sk.as_bytes());
+            (pk, sk)
+        }
     }
 }
 
@@ -203,6 +227,17 @@ fn kem_validate_public(profile: Profile, bytes: &[u8]) -> Result<()> {
             pqcrypto_mlkem::mlkem1024::PublicKey::from_bytes(&bytes[32..])
                 .map(|_| ())
                 .map_err(|_| invalid("invalid ML-KEM public key"))
+        }
+        Profile::CodeBasedHqc => {
+            if bytes.len() != 32 + pqcrypto_hqc::hqc256::public_key_bytes() {
+                return Err(invalid("invalid hybrid HQC public key length"));
+            }
+            if bytes[..32].iter().all(|&b| b == 0) {
+                return Err(invalid("invalid X25519 public key"));
+            }
+            pqcrypto_hqc::hqc256::PublicKey::from_bytes(&bytes[32..])
+                .map(|_| ())
+                .map_err(|_| invalid("invalid HQC-256 public key"))
         }
     }
 }
@@ -247,6 +282,35 @@ fn kem_encapsulate(profile: Profile, pk_bytes: &[u8]) -> Result<(Zeroizing<Vec<u
             let mut ct = Vec::with_capacity(32 + ct_pq.as_bytes().len());
             ct.extend_from_slice(eph_pk.as_bytes());
             ct.extend_from_slice(ct_pq.as_bytes());
+            Ok((Zeroizing::new(combined.to_vec()), ct))
+        }
+        Profile::CodeBasedHqc => {
+            if pk_bytes.len() != 32 + pqcrypto_hqc::hqc256::public_key_bytes() {
+                return Err(invalid("invalid hybrid HQC public key"));
+            }
+            let recip_x_bytes: [u8; 32] = pk_bytes[..32]
+                .try_into()
+                .map_err(|_| invalid("invalid X25519 public key"))?;
+            let recip_x = X25519Public::from(recip_x_bytes);
+            let eph_sk = X25519Secret::random_from_rng(OsRng);
+            let eph_pk = X25519Public::from(&eph_sk);
+            let ss_x = Zeroizing::new(eph_sk.diffie_hellman(&recip_x).to_bytes());
+            if ss_x.iter().all(|&b| b == 0) {
+                return Err(Error::Authentication);
+            }
+            let hqc_pk = pqcrypto_hqc::hqc256::PublicKey::from_bytes(&pk_bytes[32..])
+                .map_err(|_| invalid("invalid HQC-256 public key"))?;
+            let (ss_hqc, ct_hqc) = pqcrypto_hqc::hqc256::encapsulate(&hqc_pk);
+            let mut hash = Sha256::new();
+            hash.update(b"Azrem-Hybrid-HQC-v1\0");
+            hash.update(ss_hqc.as_bytes());
+            hash.update(ss_x.as_slice());
+            hash.update(eph_pk.as_bytes());
+            hash.update(&recip_x_bytes);
+            let combined: [u8; 32] = hash.finalize().into();
+            let mut ct = Vec::with_capacity(32 + ct_hqc.as_bytes().len());
+            ct.extend_from_slice(eph_pk.as_bytes());
+            ct.extend_from_slice(ct_hqc.as_bytes());
             Ok((Zeroizing::new(combined.to_vec()), ct))
         }
     }
@@ -315,6 +379,54 @@ fn kem_decapsulate(
             );
             Ok(Zeroizing::new(combined.to_vec()))
         }
+        Profile::CodeBasedHqc => {
+            if sk_bytes.len() != 32 + pqcrypto_hqc::hqc256::secret_key_bytes()
+                || ct_bytes.len() != 32 + pqcrypto_hqc::hqc256::ciphertext_bytes()
+                || pk_bytes.len() != 32 + pqcrypto_hqc::hqc256::public_key_bytes()
+            {
+                return Err(invalid("invalid hybrid HQC material"));
+            }
+            let x_sk_bytes: [u8; 32] = sk_bytes[..32]
+                .try_into()
+                .map_err(|_| invalid("invalid X25519 secret key"))?;
+            let eph_pk_bytes: [u8; 32] = ct_bytes[..32]
+                .try_into()
+                .map_err(|_| invalid("invalid X25519 encapsulation"))?;
+            let recip_pk_bytes: [u8; 32] = pk_bytes[..32]
+                .try_into()
+                .map_err(|_| invalid("invalid X25519 public key"))?;
+            let x_sk = X25519Secret::from(x_sk_bytes);
+            let ss_x = Zeroizing::new(
+                x_sk.diffie_hellman(&X25519Public::from(eph_pk_bytes))
+                    .to_bytes(),
+            );
+            if ss_x.iter().all(|&b| b == 0) {
+                return Err(Error::Authentication);
+            }
+            let hqc_sk = &sk_bytes[32..];
+            let hqc_ct = &ct_bytes[32..];
+            // Call FFI directly so malformed/tampered HQC ciphertexts return Err(Authentication)
+            // instead of panicking inside pqcrypto_hqc::hqc256::decapsulate's assert_eq!(res, 0).
+            let mut ss_hqc = Zeroizing::new(vec![0u8; pqcrypto_hqc::hqc256::shared_secret_bytes()]);
+            let rc = unsafe {
+                pqcrypto_hqc::ffi::PQCLEAN_HQC256_CLEAN_crypto_kem_dec(
+                    ss_hqc.as_mut_ptr(),
+                    hqc_ct.as_ptr(),
+                    hqc_sk.as_ptr(),
+                )
+            };
+            if rc != 0 {
+                return Err(Error::Authentication);
+            }
+            let mut hash = Sha256::new();
+            hash.update(b"Azrem-Hybrid-HQC-v1\0");
+            hash.update(ss_hqc.as_slice());
+            hash.update(ss_x.as_slice());
+            hash.update(&eph_pk_bytes);
+            hash.update(&recip_pk_bytes);
+            let combined: [u8; 32] = hash.finalize().into();
+            Ok(Zeroizing::new(combined.to_vec()))
+        }
     }
 }
 
@@ -342,7 +454,7 @@ fn sign_keypair(profile: Profile) -> (Vec<u8>, Zeroizing<Vec<u8>>) {
             sk.extend_from_slice(pq_sk.as_bytes());
             (pk, sk)
         }
-        Profile::ArchivalSlhDsa => {
+        Profile::ArchivalSlhDsa | Profile::CodeBasedHqc => {
             let mut rng = OsRng;
             let sk = SlhSigningKey::<Sha2_256f>::new(&mut rng);
             let vk = sk.verifying_key();
@@ -372,7 +484,7 @@ fn sign_validate_public(profile: Profile, bytes: &[u8]) -> Result<()> {
                 .map(|_| ())
                 .map_err(|_| invalid("invalid ML-DSA public key"))
         }
-        Profile::ArchivalSlhDsa => SlhVerifyingKey::<Sha2_256f>::try_from(bytes)
+        Profile::ArchivalSlhDsa | Profile::CodeBasedHqc => SlhVerifyingKey::<Sha2_256f>::try_from(bytes)
             .map(|_| ())
             .map_err(|_| invalid("invalid SLH-DSA public key")),
     }
@@ -411,7 +523,7 @@ fn sign_detached(profile: Profile, msg: &[u8], sk_bytes: &[u8]) -> Result<Vec<u8
             out.extend_from_slice(pq_sig.as_bytes());
             Ok(out)
         }
-        Profile::ArchivalSlhDsa => {
+        Profile::ArchivalSlhDsa | Profile::CodeBasedHqc => {
             let sk = SlhSigningKey::<Sha2_256f>::try_from(sk_bytes)
                 .map_err(|_| invalid("invalid SLH-DSA signing key"))?;
             let mut rng = OsRng;
@@ -464,7 +576,7 @@ fn verify_detached(profile: Profile, msg: &[u8], sig_bytes: &[u8], pk_bytes: &[u
             pqcrypto_mldsa::mldsa87::verify_detached_signature(&pq_sig, msg, &pq_pk)
                 .map_err(|_| Error::Authentication)
         }
-        Profile::ArchivalSlhDsa => {
+        Profile::ArchivalSlhDsa | Profile::CodeBasedHqc => {
             let vk = SlhVerifyingKey::<Sha2_256f>::try_from(pk_bytes)
                 .map_err(|_| invalid("invalid SLH-DSA public key"))?;
             let sig = SlhSignature::<Sha2_256f>::try_from(sig_bytes)
@@ -485,6 +597,11 @@ pub fn generation_profiles() -> Vec<GenerationProfile> {
         (
             Profile::ArchivalSlhDsa,
             "x25519_mlkem1024_slhdsa_sha2_256f",
+            false,
+        ),
+        (
+            Profile::CodeBasedHqc,
+            "x25519_hqc256_slhdsa_sha2_256f",
             false,
         ),
         (Profile::Standard, "mlkem768_mldsa65", false),
@@ -1351,7 +1468,8 @@ mod tests {
                 Profile::Standard => Profile::Maximum,
                 Profile::Maximum => Profile::HybridMaximum,
                 Profile::HybridMaximum => Profile::ArchivalSlhDsa,
-                Profile::ArchivalSlhDsa => Profile::Standard,
+                Profile::ArchivalSlhDsa => Profile::CodeBasedHqc,
+                Profile::CodeBasedHqc => Profile::Standard,
             };
             let mut changed: serde_json::Value = serde_json::from_str(&encrypted).unwrap();
             changed["header"]["suite"] = opposite.message_suite().into();
@@ -1605,5 +1723,40 @@ mod tests {
         let sig_json = sign(&unlocked, b"FIPS 205 hash-based signature").unwrap();
         verify(&archival.public, b"FIPS 205 hash-based signature", &sig_json).unwrap();
         assert!(verify(&archival.public, b"tampered message", &sig_json).is_err());
+    }
+
+    #[test]
+    fn code_based_x25519_hqc256_slhdsa_zero_lattice_profile_roundtrip_and_tamper_rejection() {
+        let hqc = generate_with_profile("Code-Based HQC", Profile::CodeBasedHqc).unwrap();
+        assert_eq!(
+            decode(&hqc.public.kem).unwrap().len(),
+            32 + pqcrypto_hqc::hqc256::public_key_bytes()
+        );
+        assert_eq!(decode(&hqc.public.signing).unwrap().len(), 64);
+
+        let locked = seal(&hqc, "hqc-code-based-passphrase").unwrap();
+        let unlocked = unlock(&locked, "hqc-code-based-passphrase").unwrap();
+
+        let ct_v1 = encrypt(&hqc.public, b"zero-lattice secret").unwrap();
+        assert_eq!(
+            decrypt(&unlocked, &ct_v1).unwrap().as_slice(),
+            b"zero-lattice secret"
+        );
+
+        // Tamper HQC ciphertext half -> must fail
+        let mut tampered: Message = serde_json::from_str(&ct_v1).unwrap();
+        let mut kem_ct = decode(&tampered.header.kem_ciphertext).unwrap();
+        kem_ct[60] ^= 0x01;
+        tampered.header.kem_ciphertext = B64.encode(&kem_ct);
+        assert!(decrypt(&unlocked, &serde_json::to_string(&tampered).unwrap()).is_err());
+
+        // Mixed v2 multi-recipient: HQC-256 + ML-KEM-1024 in the SAME message
+        let mlkem = generate_with_profile("ML-KEM", Profile::Maximum).unwrap();
+        let ct_v2 = encrypt_many(&[&hqc.public, &mlkem.public], b"diverse crypto").unwrap();
+        assert_eq!(decrypt(&unlocked, &ct_v2).unwrap().as_slice(), b"diverse crypto");
+        assert_eq!(decrypt(&mlkem, &ct_v2).unwrap().as_slice(), b"diverse crypto");
+
+        let sig = sign(&unlocked, b"zero-lattice signed").unwrap();
+        verify(&hqc.public, b"zero-lattice signed", &sig).unwrap();
     }
 }
