@@ -150,6 +150,9 @@ enum Request {
     Smartcard {
         operation: CardAction,
     },
+    Shamir {
+        operation: ShamirAction,
+    },
     Organize {
         expected_revision: u64,
         operation: OrganizationAction,
@@ -261,6 +264,21 @@ enum Request {
         options: Options,
         #[serde(default)]
         password: Option<String>,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+enum ShamirAction {
+    Split {
+        secret: String,
+        threshold: u8,
+        total: u8,
+        #[serde(default)]
+        label: String,
+    },
+    Combine {
+        shares: Vec<String>,
     },
 }
 
@@ -948,6 +966,32 @@ impl Store {
                     Ok(json!({ "card_status": card_status }))
                 }
             }
+            Request::Shamir { operation } => match operation {
+                ShamirAction::Split {
+                    secret,
+                    threshold,
+                    total,
+                    label,
+                } => {
+                    let secret = Zeroizing::new(secret);
+                    let result =
+                        azrem_core::shamir::split(secret.as_bytes(), threshold, total, &label)?;
+                    Ok(serde_json::to_value(result)?)
+                }
+                ShamirAction::Combine { shares } => {
+                    let result = azrem_core::shamir::combine(&shares)?;
+                    let secret = std::str::from_utf8(&result.secret)
+                        .map_err(|_| invalid("reconstructed secret is not UTF-8"))?;
+                    Ok(json!({
+                        "set_id": result.set_id,
+                        "label": result.label,
+                        "threshold": result.threshold,
+                        "total": result.total,
+                        "used_indices": result.used_indices,
+                        "secret": secret,
+                    }))
+                }
+            },
             Request::Organize {
                 expected_revision,
                 operation,

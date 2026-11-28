@@ -1157,6 +1157,37 @@ test("Web of Trust graph visualizes verified third-party certification chains an
   await expect(page.locator("#wot-graph script")).toHaveCount(0);
 });
 
+test("Shamir secret sharing splits into shares, reconstructs secret and escapes hostile labels", async ({ page }) => {
+  await mockKeyservers(page);
+  await page.addInitScript(() => {
+    const globals = window as unknown as { __TAURI_INTERNALS__: { invoke: (command: string, args: { request: Record<string, any> }) => Promise<any> } };
+    const invoke = globals.__TAURI_INTERNALS__.invoke;
+    globals.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      const request = args.request;
+      if (request.kind === "shamir") {
+        if (request.operation.op === "split") {
+          return { set_id: "a".repeat(32), threshold: request.operation.threshold, total: request.operation.total, label: request.operation.label, shares: Array.from({ length: request.operation.total }, (_, i) => JSON.stringify({ kind: "azrem-shamir-share", index: i + 1 })) };
+        }
+        return { set_id: "a".repeat(32), label: "Coffre <script>x</script>", threshold: 2, total: 3, used_indices: [1, 2], secret: "my-recovered-master-key" };
+      }
+      return invoke(command, args);
+    };
+  });
+  await page.goto("/");
+  await page.locator('[data-page="workspaceProfiles"]').click();
+  await page.locator("#shamir-secret").fill("my-recovered-master-key");
+  await page.locator("#shamir-label").fill("Coffre <script>x</script>");
+  await page.locator("#shamir-threshold").fill("2");
+  await page.locator("#shamir-total").fill("3");
+  await page.locator("#shamir-split-form button").click();
+  await expect(page.locator("#shamir-shares-output .metadata-card")).toHaveCount(3);
+  await expect(page.locator("#shamir-shares-output script")).toHaveCount(0);
+  await page.locator("#shamir-shares-input").fill('{"index":1}\n{"index":2}');
+  await page.locator("#shamir-combine-form button").click();
+  await expect(page.locator("#shamir-recovered-secret")).toHaveValue("my-recovered-master-key");
+  await expect(page.locator("#shamir-combine-output script")).toHaveCount(0);
+});
+
 test("recipient groups stay selected across searches and missing selected groups block encryption", async ({ page }) => {
   await mockOrganization(page);
   await page.goto("/");

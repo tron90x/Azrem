@@ -13,6 +13,7 @@ import { previewProfiles, parameterText, profileText, type KeyParameter, type Ge
 import { verificationHtml, type VerificationReport } from "./verification";
 import { keyManagementHtml, type Certificate } from "./key-management";
 import { smartcardHtml, type CardStatus } from "./smartcard";
+import { initialShamirState, shamirHtml, type ShamirCombineResult, type ShamirSplitResult } from "./shamir";
 import { wireFingerprintComparison } from "./fingerprint-visual";
 import { trustManagementHtml } from "./trust-management";
 import { emptyFilter, filteredKeys, keyFilterHtml, trustOptions, type Key, type KeyFilter } from "./key-list";
@@ -98,6 +99,7 @@ let editingGroup = "";
 let editingCategory = "";
 const keyserverState = initialKeyserverState();
 let cardStatus: CardStatus | null = null;
+const shamirState = initialShamirState();
 let profileParent: string | null = null;
 let backupPath = "";
 let backupPreview: BackupSummary | null = null;
@@ -306,7 +308,7 @@ function render() {
     : [["workspace", "▤"], ["identities", "◇"], ["organization", "◉"], ["keyservers", "⇄"], ["workspaceProfiles", "▣"], ["engines", "⚙"], ["roadmap", "◈"]];
   app.innerHTML = `<aside class="sidebar"><a class="brand" href="#" aria-label="Azrem"><img src="/azrem.svg" alt=""><span>Azrem<span class="brand-version">${appVersion} / DESKTOP</span></span></a><p class="tagline">${m.tagline}</p><nav>${navEntries.map(([item, icon]) => `<button data-page="${item}" class="nav-item ${page === item ? "active" : ""}" ${busy ? "disabled" : ""}><span class="nav-icon">${icon}</span>${m[item]}</button>`).join("")}</nav><div class="sidebar-bottom"><span class="local-badge"><span class="dot"></span>${m.local}</span><div class="view-mode-setting" title="${escape(m.viewHelp)}"><label>${m.viewMode}</label><div id="view-mode-switch" class="view-mode-switch" role="group" aria-label="${escape(m.viewMode)}"><button type="button" data-view-mode="simple" class="${viewMode === "simple" ? "active" : ""}" aria-pressed="${viewMode === "simple"}" ${busy ? "disabled" : ""}>${m.viewSimple}</button><button type="button" data-view-mode="advanced" class="${viewMode === "advanced" ? "active" : ""}" aria-pressed="${viewMode === "advanced"}" ${busy ? "disabled" : ""}>${m.viewAdvanced}</button></div></div><label for="language">${m.language}</label><select id="language" ${busy ? "disabled" : ""}><option value="fr" ${language === "fr" ? "selected" : ""}>Français</option><option value="en" ${language === "en" ? "selected" : ""}>English</option><option value="kab" ${language === "kab" ? "selected" : ""}>Taqbaylit</option></select></div></aside>
     <div class="main"><header><div class="mode-switch" aria-label="OpenPGP / PQ"><button data-mode="openpgp" class="mode-button ${mode === "openpgp" ? "active" : ""}" ${busy ? "disabled" : ""}><span class="mode-icon">◇</span><span><strong>${m.classic}</strong><small>${m.classicHint}</small></span></button><button data-mode="pq" class="mode-button quantum ${mode === "pq" ? "active" : ""}" ${busy ? "disabled" : ""}><span class="mode-icon">✧</span><span><strong>${m.pqMode}</strong><small>${m.pqHint}</small></span></button></div><span class="profile-indicator" title="${escape(workspaceData().profiles.find(profile => profile.id === workspaceData().active_id)?.directory || "")}">${m.activeProfile}: <strong>${escape(workspaceData().profiles.find(profile => profile.id === workspaceData().active_id)?.name || "Default")}</strong></span><span class="header-label">${mode === "pq" ? "ML-KEM / ML-DSA" : "GNU PRIVACY GUARD"}</span></header>
-    ${!desktop ? `<div class="preview" role="note">${m.preview}</div>` : ""}<main>${page === "workspace" ? workspace() : page === "identities" ? identities() : page === "organization" ? organizationHtml(organizationData(), groupStates(), keys(), mode, editingGroup, editingCategory, m, desktop && !busy) : page === "keyservers" ? keyserversHtml(keyserverState, keys(), markedKeys, mode === "openpgp", m, desktop && !busy) : page === "workspaceProfiles" ? workspaceHtml(workspaceData(), profileParent, backupPath, backupPreview, backupReport, m, language, desktop && !busy) + applicationHtml(applicationStatus,vaultEditor,m,disabled(),snapshot.generation_profiles||previewProfiles) + interchangeHtml() : page === "engines" ? enginesHtml(engineState, m, language, desktop && !busy, mode === "openpgp") : roadmap()}</main>
+    ${!desktop ? `<div class="preview" role="note">${m.preview}</div>` : ""}<main>${page === "workspace" ? workspace() : page === "identities" ? identities() : page === "organization" ? organizationHtml(organizationData(), groupStates(), keys(), mode, editingGroup, editingCategory, m, desktop && !busy) : page === "keyservers" ? keyserversHtml(keyserverState, keys(), markedKeys, mode === "openpgp", m, desktop && !busy) : page === "workspaceProfiles" ? workspaceHtml(workspaceData(), profileParent, backupPath, backupPreview, backupReport, m, language, desktop && !busy) + applicationHtml(applicationStatus,vaultEditor,m,disabled(),snapshot.generation_profiles||previewProfiles) + interchangeHtml() + shamirHtml(shamirState, m, desktop && !busy) : page === "engines" ? enginesHtml(engineState, m, language, desktop && !busy, mode === "openpgp") : roadmap()}</main>
     <footer><div id="status" class="status ${status.key === "error" ? "error" : status.key === "valid" ? "success" : status.key === "unverified" ? "warning" : ""}" role="status" aria-live="polite"><span class="dot"></span><span>${busy ? m.busy : `${m[status.key]} ${escape(status.detail)}`}</span></div><code>${mode === "pq" ? "AZREM PQ v2" : "OPENPGP"}</code></footer></div>`;
   let chrome=document.getElementById("window-chrome-host");if(!chrome){chrome=document.createElement("div");chrome.id="window-chrome-host";app.before(chrome);}chrome.innerHTML=windowChromeHtml(m,appVersion,desktop);
   const themeLabels:Record<ThemeId,string>={azrem:m.themeDefault,material:m.themeMaterial,fluent:m.themeFluent,"high-contrast":m.themeContrast,nord:m.themeNord,djurdjura:m.themeDjurdjura};
@@ -572,7 +574,7 @@ function resetProfileEditor() {
   input = ""; output = ""; signature = ""; verification = null; keyOutput = ""; signer = ""; recipients = []; recipientGroups = []; extraSigners = [];
   selected = ""; selectedDetails = null; markedKeys = []; keyFilter = emptyFilter(); editingGroup = ""; editingCategory = "";
   fileQueue = []; fileDirectories = []; fileSourceRoots = []; archiveGzip = true; outputFolder = ""; fileJob = null; fileJobError = ""; recoveredFileJob = false; fileOperation = "encrypt"; signatureMode = "detached";
-  backupPath = ""; backupPreview = null; backupReport = null; profileParent = null; Object.assign(keyserverState, initialKeyserverState()); cardStatus = null;
+  backupPath = ""; backupPreview = null; backupReport = null; profileParent = null; Object.assign(keyserverState, initialKeyserverState()); cardStatus = null; Object.assign(shamirState, initialShamirState());
   Object.assign(engineState, newEngineState());
   extensionTask=null;
   Object.assign(advancedKeyState, newAdvancedKeyState());
@@ -1827,6 +1829,33 @@ function bind() {
       force_signature_pin: field("sc-force-pin").checked,
     });
   });
+  on("shamir-split-form", "submit", async event => {
+    event.preventDefault();
+    const secret = field("shamir-secret").value;
+    if (!secret) { setStatus("error", t().ssssNeedSecret); return; }
+    const threshold = Number(field("shamir-threshold").value);
+    const total = Number(field("shamir-total").value);
+    const label = field("shamir-label").value.trim();
+    const result = await request<ShamirSplitResult>({ kind: "shamir", operation: { op: "split", secret, threshold, total, label } });
+    if (result) { shamirState.splitResult = result; setStatus("done", t().ssssDone); }
+    render();
+  });
+  on("shamir-combine-form", "submit", async event => {
+    event.preventDefault();
+    const shares = field("shamir-shares-input").value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    if (shares.length < 2) { setStatus("error", t().ssssNeedShares); return; }
+    const result = await request<ShamirCombineResult>({ kind: "shamir", operation: { op: "combine", shares } });
+    if (result) { shamirState.combineResult = result; setStatus("done", t().ssssRecovered); }
+    render();
+  });
+  on("shamir-clear", "click", () => { Object.assign(shamirState, initialShamirState()); render(); });
+  document.querySelectorAll<HTMLButtonElement>(".shamir-copy-share").forEach(button =>
+    button.addEventListener("click", () => {
+      const idx = Number(button.dataset.shareIndex);
+      const share = shamirState.splitResult?.shares[idx];
+      if (share) { void navigator.clipboard?.writeText(share); setStatus("done", t().ssssCopied); }
+    }),
+  );
   wireFingerprintComparison(t());
   on("add-uid-form", "submit", event => { event.preventDefault(); void manageKey({ op: "add_uid", name: field("uid-name").value, email: field("uid-email").value, comment: field("uid-comment").value }); });
   on("uid-primary", "click", () => { void manageKey({ op: "set_primary_uid", uid_hash: field("managed-uid").value }); });
