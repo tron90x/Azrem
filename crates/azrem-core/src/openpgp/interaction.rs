@@ -133,7 +133,12 @@ impl Gpg {
                         | "cardedit.change_url"
                         | "cardedit.change_login"
                         | "cardedit.factory-reset.really"
-                        | "keygen.card.slot",
+                        | "keygen.card.slot"
+                        | "keygen.valid"
+                        | "keygen.name"
+                        | "keygen.email"
+                        | "keygen.comment"
+                        | "keygen.userid.cmd",
                     ) => Some(Zeroizing::new(commands.pop_front().ok_or_else(|| {
                         Error::Gpg("unexpected extra key/card edit prompt".into())
                     })?)),
@@ -157,6 +162,11 @@ impl Gpg {
                         | "keyedit.revoke.subkey.okay"
                         | "keyedit.revoke.uid.okay",
                     ) if reason.is_some() => Some(Zeroizing::new("y".into())),
+                    ("GET_BOOL", "cardedit.genkeys.backup_enc") => {
+                        Some(Zeroizing::new(commands.pop_front().ok_or_else(|| {
+                            Error::Gpg("unexpected card backup_enc prompt".into())
+                        })?))
+                    }
                     (
                         "GET_BOOL",
                         "keyedit.remove.uid.okay"

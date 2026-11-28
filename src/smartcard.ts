@@ -9,12 +9,14 @@ export type CardSlot = {
   created_at: number | null;
   keygrip: string | null;
   attributes: string | null;
+  touch_policy?: string | null;
 };
 
 export type CardStatus = {
   present: boolean;
   reader: string | null;
   serial: string | null;
+  available_serials?: string[];
   application_type: string | null;
   application_version: string | null;
   manufacturer: string | null;
@@ -53,9 +55,11 @@ export function smartcardHtml(
   }
 
   const lowPin = status.pin_retries[0] <= 1 || status.pin_retries[2] <= 1;
+  const serials = status.available_serials?.length ? status.available_serials : status.serial ? [status.serial] : [];
   return `<section class="panel smartcard-panel" id="smartcard-panel">
     <div class="panel-heading"><h2>${m.scTitle}</h2><button id="smartcard-detect" class="secondary" ${disabled}>${m.scDetect}</button></div>
     <p class="small">${m.scHint}</p>
+    ${serials.length > 1 ? `<form id="smartcard-switch-form" class="management-form"><label for="smartcard-select-card">${m.scMultiCard} (${serials.length})</label><select id="smartcard-select-card" ${disabled}>${serials.map(s => `<option value="${escape(s)}" ${s === status.serial ? "selected" : ""}>${escape(s)}</option>`).join("")}</select><button type="submit" class="secondary" ${disabled}>${m.scSwitchCard}</button></form>` : ""}
     <dl class="material-details">
       ${row(m.scManufacturer, escape(status.manufacturer || "—"))}
       ${row(m.scSerial, `<code>${escape(status.serial || "—")}</code>`)}
@@ -68,7 +72,7 @@ export function smartcardHtml(
     </dl>
     ${lowPin ? `<p class="verification-warning">${m.scPinLowWarning}</p>` : ""}
     <h3>${m.scSlotsTitle}</h3>
-    <div class="metadata-cards">${status.slots.map(slot => `<article class="metadata-card" data-card-slot="${slot.slot}"><strong>${slotTitle(slot.slot)}</strong>${slot.fingerprint ? `<code>${escape(slot.fingerprint)}</code><p class="small">${m.keyCreated}: ${date(slot.created_at)}</p>` : `<p class="small">${m.scSlotEmpty}</p>`}${slot.attributes ? `<p class="small">${escape(slot.attributes)}</p>` : ""}</article>`).join("")}</div>
+    <div class="metadata-cards">${status.slots.map(slot => `<article class="metadata-card" data-card-slot="${slot.slot}"><strong>${slotTitle(slot.slot)}</strong>${slot.fingerprint ? `<code>${escape(slot.fingerprint)}</code><p class="small">${m.keyCreated}: ${date(slot.created_at)}</p>` : `<p class="small">${m.scSlotEmpty}</p>`}${slot.attributes ? `<p class="small">${escape(slot.attributes)}</p>` : ""}${slot.touch_policy ? `<p class="small">${m.scTouchPolicy}: <code>${escape(slot.touch_policy)}</code></p>` : ""}</article>`).join("")}</div>
     <div class="actions">
       <button id="smartcard-fetch" class="secondary" ${disabled}>${m.scFetchPublic}</button>
       <button data-smartcard-pin="user" class="secondary" ${disabled}>${m.scChangeUserPin}</button>
@@ -76,6 +80,27 @@ export function smartcardHtml(
       <button data-smartcard-pin="unblock" class="secondary" ${disabled}>${m.scUnblockPin}</button>
     </div>
     <div class="management-grid">
+      <form id="smartcard-touch-form" class="management-form">
+        <h3>${m.scTouchTitle}</h3>
+        <p class="small">${m.scTouchHelp}</p>
+        <label for="sc-touch-slot">${m.scTransferSlot}</label>
+        <select id="sc-touch-slot" ${disabled}><option value="1">${m.scSlotSign}</option><option value="2">${m.scSlotEncrypt}</option><option value="3">${m.scSlotAuth}</option></select>
+        <label for="sc-touch-policy">${m.scTouchPolicy}</label>
+        <select id="sc-touch-policy" ${disabled}><option value="on">${m.scTouchOn}</option><option value="cached">${m.scTouchCached}</option><option value="off">${m.scTouchOff}</option><option value="fixed">${m.scTouchFixed}</option><option value="cached_fixed">${m.scTouchCachedFixed}</option></select>
+        <label class="checkbox-label"><input id="sc-touch-confirm" type="checkbox" ${disabled}>${m.scTouchConfirm}</label>
+        <button type="submit" class="secondary" ${disabled}>${m.scTouchApply}</button>
+      </form>
+      <form id="smartcard-generate-form" class="management-form">
+        <h3>${m.scGenerateTitle}</h3>
+        <p class="small">${m.scGenerateHelp}</p>
+        <label for="sc-gen-name">${m.name}</label><input id="sc-gen-name" maxlength="150" required ${disabled}>
+        <label for="sc-gen-email">${m.email}</label><input id="sc-gen-email" type="email" maxlength="254" required ${disabled}>
+        <label for="sc-gen-expiry">${m.expiryPreset}</label>
+        <select id="sc-gen-expiry" ${disabled}><option value="2y">2y</option><option value="1y">1y</option><option value="3y">3y</option><option value="5y">5y</option><option value="0">${m.expiryNever}</option></select>
+        <label class="checkbox-label"><input id="sc-gen-backup" type="checkbox" ${disabled}>${m.scGenerateBackup}</label>
+        <label class="checkbox-label"><input id="sc-gen-confirm" type="checkbox" ${disabled}>${m.scGenerateConfirm}</label>
+        <button type="submit" class="primary" ${disabled}>${m.scGenerateBtn}</button>
+      </form>
       <form id="smartcard-transfer-form" class="management-form">
         <h3>${m.scTransferTitle}</h3>
         <p class="small">${m.scTransferHelp}</p>

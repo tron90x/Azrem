@@ -1800,6 +1800,33 @@ function bind() {
   on("vks-upload", "click", () => { void uploadVks(); });
   on("vks-verify-form", "submit", event => { event.preventDefault(); void verifyVks(); });
   on("smartcard-detect", "click", () => { void runSmartcard({ op: "status" }); });
+  on("smartcard-switch-form", "submit", event => {
+    event.preventDefault();
+    void runSmartcard({ op: "select_card", serial: field("smartcard-select-card").value });
+  });
+  on("smartcard-touch-form", "submit", event => {
+    event.preventDefault();
+    const policy = field("sc-touch-policy").value;
+    const confirmed = field("sc-touch-confirm").checked;
+    if ((policy === "fixed" || policy === "cached_fixed") && !confirmed) {
+      setStatus("error", t().confirmationNeeded);
+      return;
+    }
+    void runSmartcard({ op: "set_touch_policy", slot: Number(field("sc-touch-slot").value), policy, confirmed });
+  });
+  on("smartcard-generate-form", "submit", event => {
+    event.preventDefault();
+    if (!field("sc-gen-confirm").checked) { setStatus("error", t().confirmationNeeded); return; }
+    void runSmartcard({
+      op: "generate_on_card",
+      name: field("sc-gen-name").value.trim(),
+      email: field("sc-gen-email").value.trim(),
+      comment: "",
+      expiry: field("sc-gen-expiry").value,
+      backup_encryption_key: field("sc-gen-backup").checked,
+      confirmed: true,
+    }, true);
+  });
   on("smartcard-fetch", "click", () => { void runSmartcard({ op: "fetch_public_key" }, true); });
   document.querySelectorAll<HTMLButtonElement>("[data-smartcard-pin]").forEach(element =>
     element.addEventListener("click", () => { void runSmartcard({ op: "change_pin", target: element.dataset.smartcardPin! }); }),

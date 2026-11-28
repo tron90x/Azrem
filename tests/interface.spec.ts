@@ -1083,14 +1083,15 @@ test("smartcard detection is explicit, escapes metadata, and requires confirmati
       if (request.kind !== "smartcard") return invoke(command, args);
       globals.requests.push(structuredClone(request));
       const card_status = {
-        present: true, reader: "Yubico YubiKey 5", serial: "D2760001240103040006123456780000",
+        present: true, reader: "Yubico YubiKey 5", serial: request.operation.op === "select_card" ? request.operation.serial : "D2760001240103040006123456780000",
+        available_serials: ["D2760001240103040006123456780000", "D2760001240103040006876543210000"],
         application_type: "OPENPGP", application_version: "0304", manufacturer: "Yubico",
         cardholder_name: "Jane <script>xss</script>", language: "fr", url: "https://example.invalid/jane.asc",
         login: "jane", force_signature_pin: true, pin_retries: [3, 0, 3], signature_counter: 12,
         slots: [
-          { slot: 1, role: "sign", fingerprint: request.operation.op === "key_to_card" ? request.operation.subkey_fingerprint : null, created_at: 1700000000, keygrip: null, attributes: "22 ed25519" },
-          { slot: 2, role: "encrypt", fingerprint: null, created_at: null, keygrip: null, attributes: "18 cv25519" },
-          { slot: 3, role: "authenticate", fingerprint: null, created_at: null, keygrip: null, attributes: "22 ed25519" },
+          { slot: 1, role: "sign", fingerprint: request.operation.op === "key_to_card" ? request.operation.subkey_fingerprint : null, created_at: 1700000000, keygrip: null, attributes: "22 ed25519", touch_policy: request.operation.op === "set_touch_policy" ? request.operation.policy : "on" },
+          { slot: 2, role: "encrypt", fingerprint: null, created_at: null, keygrip: null, attributes: "18 cv25519", touch_policy: "cached" },
+          { slot: 3, role: "authenticate", fingerprint: null, created_at: null, keygrip: null, attributes: "22 ed25519", touch_policy: "off" },
         ],
         message: null,
       };
@@ -1121,6 +1122,14 @@ test("smartcard detection is explicit, escapes metadata, and requires confirmati
   await expect(page.locator('[data-card-slot="1"]')).toContainText("A".repeat(40));
   await page.locator('[data-smartcard-pin="user"]').click();
   await expect.poll(scRequests).toHaveLength(3);
+  await expect(page.locator("#smartcard-select-card")).toBeVisible();
+  await page.locator("#smartcard-select-card").selectOption("D2760001240103040006876543210000");
+  await page.locator("#smartcard-switch-form button").click();
+  await expect.poll(scRequests).toHaveLength(4);
+  await page.locator("#sc-touch-policy").selectOption("cached");
+  await page.locator("#smartcard-touch-form button").click();
+  await expect.poll(scRequests).toHaveLength(5);
+  await expect(page.locator('[data-card-slot="1"]')).toContainText("cached");
 });
 
 test("Web of Trust graph visualizes verified third-party certification chains and escapes labels", async ({ page }) => {

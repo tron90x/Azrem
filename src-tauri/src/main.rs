@@ -955,7 +955,9 @@ impl Store {
             Request::Smartcard { operation } => {
                 let refresh_keyring = matches!(
                     operation,
-                    CardAction::KeyToCard { .. } | CardAction::FetchPublicKey
+                    CardAction::KeyToCard { .. }
+                        | CardAction::FetchPublicKey
+                        | CardAction::GenerateOnCard { .. }
                 );
                 let card_status = self.gpg()?.manage_card(operation)?;
                 if refresh_keyring {

@@ -34,7 +34,7 @@ pub use keyserver::{
     VksVerifyReport, WkdClient, WkdPreview,
 };
 pub use lifecycle::{DeleteScope, ManagementAction, SubkeyUsage};
-pub use smartcard::{CardAction, CardSlot, CardStatus, PinTarget};
+pub use smartcard::{CardAction, CardSlot, CardStatus, PinTarget, TouchPolicy};
 pub use trust::{CertificationScope, OwnerTrust, TrustAction};
 
 #[derive(Debug, Clone, Serialize)]
