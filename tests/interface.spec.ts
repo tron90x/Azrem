@@ -1691,3 +1691,46 @@ test("public-only keys expose details but cannot modify private certification ma
   await expect(page.locator("#key-management")).toContainText("Tazayazt kan");
   await expect(page.locator("#uid-name")).toBeDisabled();
 });
+
+test("onboarding wizard guides through 4 animated steps in fr, en, kab and persists dismissal", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#onboarding-banner")).toBeVisible();
+  await page.locator("#onboarding-open").click();
+  await expect(page.locator("#onboarding-wizard")).toBeVisible();
+  await expect(page.locator(".ob-stage")).toHaveAttribute("data-ob-step", "1");
+  await expect(page.locator("#onboarding-wizard svg.ob-svg")).toBeVisible();
+  await expect(page.locator("#onboarding-wizard")).toContainText("1. Clé publique & clé privée : le principe");
+
+  await page.locator("#language").selectOption("en");
+  await expect(page.locator("#onboarding-wizard")).toContainText("1. Public key & private key: how it works");
+
+  await page.locator("#language").selectOption("kab");
+  await expect(page.locator("#onboarding-wizard")).toContainText("1. Tasarut tazayazt d tsarut tusligt : amek iteddu");
+
+  await page.locator("#language").selectOption("fr");
+  await page.locator("#onboarding-next").click();
+  await expect(page.locator(".ob-stage")).toHaveAttribute("data-ob-step", "2");
+  await expect(page.locator("#onboarding-wizard svg.ob-svg")).toBeVisible();
+  await expect(page.locator("#onboarding-go-keys")).toBeVisible();
+
+  await page.locator("#onboarding-next").click();
+  await expect(page.locator(".ob-stage")).toHaveAttribute("data-ob-step", "3");
+  await expect(page.locator("#onboarding-wizard svg.ob-svg")).toBeVisible();
+
+  await page.locator("#onboarding-next").click();
+  await expect(page.locator(".ob-stage")).toHaveAttribute("data-ob-step", "4");
+  await expect(page.locator("#onboarding-wizard svg.ob-svg")).toBeVisible();
+  await expect(page.locator("#onboarding-finish-simple")).toBeVisible();
+  await expect(page.locator("#onboarding-finish-advanced")).toBeVisible();
+
+  await page.locator("#onboarding-finish-simple").click();
+  await expect(page.locator("#onboarding-wizard")).toHaveCount(0);
+  await expect(page.locator("#onboarding-banner")).toHaveCount(0);
+  await expect(page.locator("html")).toHaveAttribute("data-view", "simple");
+
+  await page.reload();
+  await expect(page.locator("#onboarding-banner")).toHaveCount(0);
+  await page.locator("#open-onboarding").click();
+  await expect(page.locator("#onboarding-wizard")).toBeVisible();
+  await expect(page.locator(".ob-stage")).toHaveAttribute("data-ob-step", "1");
+});

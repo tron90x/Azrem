@@ -3,6 +3,7 @@ import { organizationFr, organizationEn, organizationKab } from "./organization-
 import { keyserverFr, keyserverEn, keyserverKab } from "./keyserver-i18n";
 import { smartcardFr, smartcardEn, smartcardKab } from "./smartcard-i18n";
 import { shamirFr, shamirEn, shamirKab } from "./shamir-i18n";
+import { onboardingFr, onboardingEn, onboardingKab } from "./onboarding-i18n";
 import { filesFr, filesEn, filesKab } from "./files-i18n";
 import { editorFr, editorEn, editorKab } from "./editor-i18n";
 import { workspaceFr, workspaceEn, workspaceKab } from "./workspace-i18n";
@@ -26,6 +27,7 @@ const fr = {
   ...keyserverFr,
   ...smartcardFr,
   ...shamirFr,
+  ...onboardingFr,
   ...filesFr,
   ...editorFr,
   ...workspaceFr,
@@ -84,6 +86,7 @@ const en: Messages = {
   ...keyserverEn,
   ...smartcardEn,
   ...shamirEn,
+  ...onboardingEn,
   ...filesEn,
   ...editorEn,
   ...workspaceEn,
@@ -125,6 +128,7 @@ const kab: Messages = {
   ...keyserverKab,
   ...smartcardKab,
   ...shamirKab,
+  ...onboardingKab,
   ...filesKab,
   ...editorKab,
   ...workspaceKab,
