@@ -1,6 +1,39 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
+test.beforeEach(async ({ page }, info) => {
+  if (!info.title.includes("simple view")) {
+    await page.addInitScript(() => {
+      if (!localStorage.getItem("azrem-view-mode")) localStorage.setItem("azrem-view-mode", "advanced");
+    });
+  }
+});
+
+test("fresh startup opens in simple view by default and persists switching to advanced view across reload", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("data-view", "simple");
+  await expect(page.locator("nav [data-page]")).toHaveCount(3);
+  await expect(page.locator('[data-page="workspace"]')).toBeVisible();
+  await expect(page.locator('[data-page="identities"]')).toBeVisible();
+  await expect(page.locator('[data-page="keyservers"]')).toBeVisible();
+  await expect(page.locator('[data-page="engines"]')).toHaveCount(0);
+  await expect(page.locator("#pgp-options")).toHaveCount(0);
+  await page.locator('[data-view-mode="advanced"]').click();
+  await expect(page.locator("html")).toHaveAttribute("data-view", "advanced");
+  await expect(page.locator("nav [data-page]")).toHaveCount(7);
+  await expect(page.locator("#pgp-options")).toBeVisible();
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-view", "advanced");
+  await expect(page.locator("nav [data-page]")).toHaveCount(7);
+  await page.locator('[data-page="engines"]').click();
+  await page.locator('[data-view-mode="simple"]').click();
+  await expect(page.locator("html")).toHaveAttribute("data-view", "simple");
+  await expect(page.locator("nav [data-page]")).toHaveCount(3);
+  await expect(page.locator('[data-page="workspace"]')).toHaveAttribute("aria-current", "page");
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-view", "simple");
+});
+
 async function mockEngines(page: Page,holdCatalog=false) {
   await page.addInitScript((holdCatalog:boolean) => {
     const requests: Record<string, any>[] = []; let active = "default", revision = 0, checks = 0;

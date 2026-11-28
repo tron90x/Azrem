@@ -255,4 +255,9 @@ footer code { color: var(--text-tertiary, #687e75); font-size: 8px; white-space:
 .wot-edge-neutral { stroke: var(--muted); color: var(--muted); }
 .wot-paths { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
 .wot-path-item { padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--field-surface, #10171f); }
+.view-mode-setting { margin-top: 12px; }
+.view-mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px; border-radius: 8px; border: 1px solid var(--line); background: var(--field-surface, #10171f); }
+.view-mode-switch button { min-height: 30px; padding: 4px 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 600; }
+.view-mode-switch button.active { background: var(--primary-container, rgba(156, 232, 206, .16)); border-color: var(--mint); color: var(--text-strong, #e7eced); }
+html[data-view="simple"] .advanced-only { display: none !important; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
