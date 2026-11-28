@@ -16,6 +16,7 @@ import { smartcardHtml, type CardStatus } from "./smartcard";
 import { initialShamirState, shamirHtml, type ShamirCombineResult, type ShamirSplitResult } from "./shamir";
 import { buildPaperkeyDocument, paperkeyPreviewHtml, type PaperkeyData } from "./paperkey";
 import { dismissOnboarding, isOnboardingDismissed, onboardingBannerHtml, onboardingWizardHtml } from "./onboarding";
+import { initialSyncState, syncHtml, type SyncConfig, type SyncInspectReport, type SyncPushReport, type SyncTransport } from "./sync";
 import { wireFingerprintComparison } from "./fingerprint-visual";
 import { trustManagementHtml } from "./trust-management";
 import { emptyFilter, filteredKeys, keyFilterHtml, trustOptions, type Key, type KeyFilter } from "./key-list";
@@ -104,6 +105,7 @@ let cardStatus: CardStatus | null = null;
 const shamirState = initialShamirState();
 let paperkeyData: PaperkeyData | null = null;
 let onboardingStep: number | null = null;
+const syncState = initialSyncState();
 let profileParent: string | null = null;
 let backupPath = "";
 let backupPreview: BackupSummary | null = null;
@@ -313,7 +315,7 @@ function render() {
     : [["workspace", "▤"], ["identities", "◇"], ["organization", "◉"], ["keyservers", "⇄"], ["workspaceProfiles", "▣"], ["engines", "⚙"], ["roadmap", "◈"]];
   app.innerHTML = `<aside class="sidebar"><a class="brand" href="#" aria-label="Azrem"><img src="/azrem.svg" alt=""><span>Azrem<span class="brand-version">${appVersion} / DESKTOP</span></span></a><p class="tagline">${m.tagline}</p><nav>${navEntries.map(([item, icon]) => `<button data-page="${item}" class="nav-item ${page === item ? "active" : ""}" ${busy ? "disabled" : ""}><span class="nav-icon">${icon}</span>${m[item]}</button>`).join("")}</nav><div class="sidebar-bottom"><span class="local-badge"><span class="dot"></span>${m.local}</span><div class="view-mode-setting" title="${escape(m.viewHelp)}"><label>${m.viewMode}</label><div id="view-mode-switch" class="view-mode-switch" role="group" aria-label="${escape(m.viewMode)}"><button type="button" data-view-mode="simple" class="${viewMode === "simple" ? "active" : ""}" aria-pressed="${viewMode === "simple"}" ${busy ? "disabled" : ""}>${m.viewSimple}</button><button type="button" data-view-mode="advanced" class="${viewMode === "advanced" ? "active" : ""}" aria-pressed="${viewMode === "advanced"}" ${busy ? "disabled" : ""}>${m.viewAdvanced}</button></div></div><label for="language">${m.language}</label><select id="language" ${busy ? "disabled" : ""}><option value="fr" ${language === "fr" ? "selected" : ""}>Français</option><option value="en" ${language === "en" ? "selected" : ""}>English</option><option value="kab" ${language === "kab" ? "selected" : ""}>Taqbaylit</option></select><button type="button" id="open-onboarding" class="quiet sidebar-guide-btn" ${busy ? "disabled" : ""}>? ${escape(m.obOpenButton)}</button></div></aside>
     <div class="main"><header><div class="mode-switch" aria-label="OpenPGP / PQ"><button data-mode="openpgp" class="mode-button ${mode === "openpgp" ? "active" : ""}" ${busy ? "disabled" : ""}><span class="mode-icon">◇</span><span><strong>${m.classic}</strong><small>${m.classicHint}</small></span></button><button data-mode="pq" class="mode-button quantum ${mode === "pq" ? "active" : ""}" ${busy ? "disabled" : ""}><span class="mode-icon">✧</span><span><strong>${m.pqMode}</strong><small>${m.pqHint}</small></span></button></div><span class="profile-indicator" title="${escape(workspaceData().profiles.find(profile => profile.id === workspaceData().active_id)?.directory || "")}">${m.activeProfile}: <strong>${escape(workspaceData().profiles.find(profile => profile.id === workspaceData().active_id)?.name || "Default")}</strong></span><span class="header-label">${mode === "pq" ? "ML-KEM / ML-DSA" : "GNU PRIVACY GUARD"}</span></header>
-    ${!desktop ? `<div class="preview" role="note">${m.preview}</div>` : ""}<main>${page === "workspace" ? workspace() : page === "identities" ? identities() : page === "organization" ? organizationHtml(organizationData(), groupStates(), keys(), mode, editingGroup, editingCategory, m, desktop && !busy) : page === "keyservers" ? keyserversHtml(keyserverState, keys(), markedKeys, mode === "openpgp", m, desktop && !busy) : page === "workspaceProfiles" ? workspaceHtml(workspaceData(), profileParent, backupPath, backupPreview, backupReport, m, language, desktop && !busy) + applicationHtml(applicationStatus,vaultEditor,m,disabled(),snapshot.generation_profiles||previewProfiles) + interchangeHtml() + shamirHtml(shamirState, m, desktop && !busy) + paperkeyPreviewHtml(paperkeyData, m, desktop && !busy) : page === "engines" ? enginesHtml(engineState, m, language, desktop && !busy, mode === "openpgp") : roadmap()}</main>
+    ${!desktop ? `<div class="preview" role="note">${m.preview}</div>` : ""}<main>${page === "workspace" ? workspace() : page === "identities" ? identities() : page === "organization" ? organizationHtml(organizationData(), groupStates(), keys(), mode, editingGroup, editingCategory, m, desktop && !busy) : page === "keyservers" ? keyserversHtml(keyserverState, keys(), markedKeys, mode === "openpgp", m, desktop && !busy) : page === "workspaceProfiles" ? workspaceHtml(workspaceData(), profileParent, backupPath, backupPreview, backupReport, m, language, desktop && !busy) + syncHtml(syncState, m, language, desktop && !busy) + applicationHtml(applicationStatus,vaultEditor,m,disabled(),snapshot.generation_profiles||previewProfiles) + interchangeHtml() + shamirHtml(shamirState, m, desktop && !busy) + paperkeyPreviewHtml(paperkeyData, m, desktop && !busy) : page === "engines" ? enginesHtml(engineState, m, language, desktop && !busy, mode === "openpgp") : roadmap()}</main>
     <footer><div id="status" class="status ${status.key === "error" ? "error" : status.key === "valid" ? "success" : status.key === "unverified" ? "warning" : ""}" role="status" aria-live="polite"><span class="dot"></span><span>${busy ? m.busy : `${m[status.key]} ${escape(status.detail)}`}</span></div><code>${mode === "pq" ? "AZREM PQ v2" : "OPENPGP"}</code></footer></div>`;
   let chrome=document.getElementById("window-chrome-host");if(!chrome){chrome=document.createElement("div");chrome.id="window-chrome-host";app.before(chrome);}chrome.innerHTML=windowChromeHtml(m,appVersion,desktop);
   const themeLabels:Record<ThemeId,string>={azrem:m.themeDefault,material:m.themeMaterial,fluent:m.themeFluent,"high-contrast":m.themeContrast,nord:m.themeNord,djurdjura:m.themeDjurdjura};
@@ -669,7 +671,7 @@ async function initializeApplicationState() {
   if(applicationStatus.configured&&applicationStatus.preferences.restore_session&&applicationStatus.has_session)await restoreEditorSession();
   else if(documents.length===1&&!activeDocument().dirty&&!input&&!output){restoringSession=true;const fresh=newDocument(applicationStatus.preferences.default_mode);documents.splice(0,documents.length,fresh);loadDocument(fresh);restoringSession=false;if(nativeDocument())await loadEngines();}
   await loadEditorCatalog();render();
-  }finally{initializingApplication=false;render();if(page==="workspaceProfiles")void loadBrowserBridge();}
+  }finally{initializingApplication=false;render();if(page==="workspaceProfiles"){void loadBrowserBridge();void loadSyncConfig();}}
 }
 async function applicationOperation(operation:Record<string,unknown>,restore=false) {
   if(!applicationStatus)return;
@@ -1599,6 +1601,14 @@ async function exportKey(secret: boolean, toFile: boolean) {
 
 function on(id: string, event: string, handler: (event: Event) => void) { document.getElementById(id)?.addEventListener(event, handler); }
 
+async function loadSyncConfig() {
+  if (!desktop) return;
+  try {
+    const res = await invoke<{ config: SyncConfig }>("azrem", { request: { kind: "sync", operation: { op: "get_config" } } });
+    if (res?.config) { syncState.config = res.config; syncState.loaded = true; if (page === "workspaceProfiles") render(); }
+  } catch { /* keep default sync state */ }
+}
+
 function bind() {
   on("open-onboarding", "click", () => { page = "workspace"; onboardingStep = 1; render(); });
   on("onboarding-open", "click", () => { onboardingStep = 1; render(); });
@@ -1609,6 +1619,70 @@ function bind() {
   on("onboarding-go-keys", "click", () => { onboardingStep = null; page = "identities"; render(); });
   on("onboarding-finish-simple", "click", () => { dismissOnboarding(); onboardingStep = null; saveViewMode("simple"); render(); });
   on("onboarding-finish-advanced", "click", () => { dismissOnboarding(); onboardingStep = null; saveViewMode("advanced"); render(); });
+  on("sync-reload", "click", () => { void loadSyncConfig(); });
+  on("sync-transport", "change", () => { syncState.config.transport = field("sync-transport").value as SyncTransport; syncState.inspect = null; render(); });
+  on("sync-choose-folder", "click", () => { void (async () => {
+    try {
+      const chosen = await open({ directory: true, multiple: false });
+      if (typeof chosen === "string") { syncState.config.folder_path = chosen; syncState.inspect = null; render(); }
+    } catch (e) { setStatus("error", String(e)); }
+  })(); });
+  on("sync-config-form", "submit", event => {
+    event.preventDefault();
+    const transport = field("sync-transport").value as SyncTransport;
+    const folder_path = (document.getElementById("sync-folder-path") as HTMLInputElement | null)?.value ?? syncState.config.folder_path;
+    const webdav_url = (document.getElementById("sync-webdav-url") as HTMLInputElement | null)?.value ?? syncState.config.webdav_url;
+    const webdav_username = (document.getElementById("sync-webdav-user") as HTMLInputElement | null)?.value ?? syncState.config.webdav_username;
+    const device_name = field("sync-device-name").value;
+    const include_private = field("sync-include-private").checked;
+    const include_application = field("sync-include-app").checked;
+    void (async () => {
+      const res = await request<{ config: SyncConfig }>({ kind: "sync", operation: { op: "save_config", transport, folder_path, webdav_url, webdav_username, device_name, include_private, include_application } });
+      if (res?.config) { syncState.config = res.config; syncState.loaded = true; syncState.inspect = null; setStatus("done", t().syncConfigSaved); }
+      render();
+    })();
+  });
+  on("sync-push", "click", () => {
+    const sync_password = passwordValue("sync-passphrase") || "";
+    if ([...sync_password].length < 12) { setStatus("error", t().requiredPassword); return; }
+    const key_password = passwordValue("sync-key-password");
+    const webdav_password = passwordValue("sync-webdav-password");
+    const force = (document.getElementById("sync-force-push") as HTMLInputElement | null)?.checked ?? false;
+    void (async () => {
+      const res = await request<SyncPushReport>({ kind: "sync", operation: { op: "push", sync_password, key_password, webdav_password, force } });
+      if (res) { syncState.config = res.config; syncState.lastPush = res; syncState.inspect = null; setStatus("done", t().syncPushed); }
+      render();
+    })();
+  });
+  on("sync-inspect", "click", () => {
+    const sync_password = passwordValue("sync-passphrase") || "";
+    if ([...sync_password].length < 12) { setStatus("error", t().requiredPassword); return; }
+    const webdav_password = passwordValue("sync-webdav-password");
+    void (async () => {
+      const res = await request<SyncInspectReport>({ kind: "sync", operation: { op: "inspect", sync_password, webdav_password } });
+      if (res) { syncState.inspect = res; setStatus("done", t().syncInspected); }
+      render();
+    })();
+  });
+  on("sync-pull", "click", () => {
+    if (!syncState.inspect) return;
+    const sync_password = passwordValue("sync-passphrase") || "";
+    if ([...sync_password].length < 12) { setStatus("error", t().requiredPassword); return; }
+    const key_password = passwordValue("sync-key-password");
+    const webdav_password = passwordValue("sync-webdav-password");
+    const name = field("sync-restore-name").value;
+    const expected_digest = syncState.inspect.summary.digest;
+    void (async () => {
+      const next = await request<Snapshot & { sync_config?: SyncConfig }>({ kind: "sync", operation: { op: "pull", sync_password, key_password, webdav_password, expected_digest, name, parent: null, expected_revision: workspaceData().revision } });
+      if (next) {
+        adoptSnapshot(next);
+        if (next.sync_config) syncState.config = next.sync_config;
+        syncState.inspect = null;
+        setStatus("done", t().syncPulled);
+      }
+      render();
+    })();
+  });
   on("theme-select","change",()=>{void changeTheme(parseTheme(field("theme-select").value));});
   bindApplicationModules();
   document.querySelectorAll<HTMLInputElement>(".sop-private-key").forEach(box=>box.addEventListener("change",()=>{const id=box.dataset.provider!,provider=engineState.catalog?.extensions.providers.find(p=>p.id===id),selected=engineState.privateKeys[id]??provider?.private_access?.keys??[];engineState.privateKeys[id]=box.checked?[...new Set([...selected,box.value])]:selected.filter(fp=>fp!==box.value);}));
@@ -1679,7 +1753,7 @@ function bind() {
   on("choose-backup", "click", () => { void chooseBackup(); });
   on("inspect-backup", "click", () => { void inspectBackup(); });
   on("restore-profile-form", "submit", event => { event.preventDefault(); void restoreProfile(); });
-  document.querySelectorAll<HTMLButtonElement>("[data-page]").forEach(button => button.addEventListener("click", () => { page = button.dataset.page as typeof page; if (page === "workspace" && nativeDocument()) keyFilter = emptyFilter(); render(); if (page === "engines") void loadEngines();if(page==="workspaceProfiles")void loadBrowserBridge(); }));
+  document.querySelectorAll<HTMLButtonElement>("[data-page]").forEach(button => button.addEventListener("click", () => { page = button.dataset.page as typeof page; if (page === "workspace" && nativeDocument()) keyFilter = emptyFilter(); render(); if (page === "engines") void loadEngines();if(page==="workspaceProfiles"){void loadBrowserBridge();void loadSyncConfig();} }));
   document.querySelectorAll<HTMLButtonElement>("[data-view-mode]").forEach(button => button.addEventListener("click", () => {
     const next = button.dataset.viewMode as ViewMode;
     if (next === currentViewMode()) return;

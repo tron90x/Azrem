@@ -13,6 +13,7 @@ pub mod organization;
 pub mod pq;
 pub mod rpgp;
 pub mod shamir;
+pub mod sync;
 pub mod trees;
 
 use std::io::{Read, Write};

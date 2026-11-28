@@ -1,5 +1,5 @@
 use super::{invalid, jobs::Jobs, Store};
-use azrem_core::{backup, Error, Result};
+use azrem_core::{backup, sync, Error, Result};
 use rand::{rngs::OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -195,6 +195,48 @@ pub(super) enum Request {
         key_password: Option<String>,
         #[serde(default)]
         vault_password: Option<String>,
+        expected_digest: String,
+        name: String,
+        parent: Option<PathBuf>,
+        expected_revision: u64,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum SyncRequest {
+    GetConfig,
+    SaveConfig {
+        transport: sync::SyncTransport,
+        folder_path: String,
+        webdav_url: String,
+        webdav_username: String,
+        device_name: String,
+        include_private: bool,
+        include_application: bool,
+    },
+    Push {
+        sync_password: String,
+        #[serde(default)]
+        key_password: Option<String>,
+        #[serde(default)]
+        webdav_password: Option<String>,
+        #[serde(default)]
+        force: bool,
+    },
+    Inspect {
+        sync_password: String,
+        #[serde(default)]
+        webdav_password: Option<String>,
+    },
+    Pull {
+        sync_password: String,
+        #[serde(default)]
+        key_password: Option<String>,
+        #[serde(default)]
+        vault_password: Option<String>,
+        #[serde(default)]
+        webdav_password: Option<String>,
         expected_digest: String,
         name: String,
         parent: Option<PathBuf>,
@@ -807,6 +849,161 @@ impl Profiles {
                 let mut snapshot = self.snapshot()?;
                 snapshot["restored_profile"] = id.into();
                 snapshot["backup"] = serde_json::to_value(payload.summary(digest))?;
+                Ok(snapshot)
+            }
+        }
+    }
+
+    pub fn handle_sync(&self, operation: SyncRequest) -> Result<Value> {
+        let store = self.active()?;
+        match operation {
+            SyncRequest::GetConfig => {
+                let cfg = sync::load_config(&store.root)?;
+                Ok(json!({ "config": cfg }))
+            }
+            SyncRequest::SaveConfig {
+                transport,
+                folder_path,
+                webdav_url,
+                webdav_username,
+                device_name,
+                include_private,
+                include_application,
+            } => {
+                let mut cfg = sync::load_config(&store.root)?;
+                cfg.transport = transport;
+                cfg.folder_path = folder_path;
+                cfg.webdav_url = webdav_url;
+                cfg.webdav_username = webdav_username;
+                cfg.device_name = device_name;
+                cfg.include_private = include_private;
+                cfg.include_application = include_application;
+                sync::save_config(&store.root, &cfg)?;
+                Ok(json!({ "config": cfg }))
+            }
+            SyncRequest::Push {
+                sync_password,
+                key_password,
+                webdav_password,
+                force,
+            } => {
+                let sync_password = Zeroizing::new(sync_password);
+                let key_password = key_password.map(Zeroizing::new);
+                let webdav_password = webdav_password.map(Zeroizing::new);
+                if sync_password.chars().count() < 12 {
+                    return Err(invalid("sync passphrase must be at least 12 characters"));
+                }
+                let mut cfg = sync::load_config(&store.root)?;
+                let name = {
+                    let state = self.state.lock().map_err(|_| invalid("workspace lock"))?;
+                    state
+                        .catalog
+                        .profiles
+                        .iter()
+                        .find(|entry| entry.id == state.active_id)
+                        .ok_or_else(|| invalid("active profile missing"))?
+                        .name
+                        .clone()
+                };
+                let mut payload = backup::collect(
+                    &store.root,
+                    &name,
+                    cfg.include_private,
+                    key_password.as_deref().map(String::as_str),
+                )?;
+                if cfg.include_application {
+                    let mut live = store
+                        .application
+                        .lock()
+                        .map_err(|_| invalid("application lock"))?;
+                    let data = if azrem_core::application::LiveVault::configured(&store.root)? {
+                        live.read(&store.root)?.1
+                    } else {
+                        azrem_core::application::ApplicationData {
+                            preferences: live.status(&store.root)?.preferences,
+                            ..Default::default()
+                        }
+                    };
+                    payload = payload.with_application(data)?;
+                }
+                let username = cfg.webdav_username.clone();
+                let auth = sync::WebdavAuth {
+                    username: &username,
+                    password: webdav_password.as_deref().map(String::as_str),
+                };
+                let report = sync::push_payload(
+                    &store.root,
+                    &mut cfg,
+                    &name,
+                    &payload,
+                    &sync_password,
+                    &auth,
+                    force,
+                )?;
+                Ok(serde_json::to_value(report)?)
+            }
+            SyncRequest::Inspect {
+                sync_password,
+                webdav_password,
+            } => {
+                let sync_password = Zeroizing::new(sync_password);
+                let webdav_password = webdav_password.map(Zeroizing::new);
+                let cfg = sync::load_config(&store.root)?;
+                let username = cfg.webdav_username.clone();
+                let auth = sync::WebdavAuth {
+                    username: &username,
+                    password: webdav_password.as_deref().map(String::as_str),
+                };
+                let (report, _payload) = sync::inspect_remote(&cfg, &sync_password, &auth)?;
+                Ok(serde_json::to_value(report)?)
+            }
+            SyncRequest::Pull {
+                sync_password,
+                key_password,
+                vault_password,
+                webdav_password,
+                expected_digest,
+                name,
+                parent,
+                expected_revision,
+            } => {
+                let sync_password = Zeroizing::new(sync_password);
+                let key_password = key_password.map(Zeroizing::new);
+                let vault_password = vault_password.map(Zeroizing::new);
+                let webdav_password = webdav_password.map(Zeroizing::new);
+                let mut cfg = sync::load_config(&store.root)?;
+                let username = cfg.webdav_username.clone();
+                let auth = sync::WebdavAuth {
+                    username: &username,
+                    password: webdav_password.as_deref().map(String::as_str),
+                };
+                let (report, payload) = sync::inspect_remote(&cfg, &sync_password, &auth)?;
+                if report.summary.digest != expected_digest {
+                    return Err(invalid(
+                        "remote sync file changed since inspection; inspect it again",
+                    ));
+                }
+                let id = self.create(
+                    &name,
+                    parent,
+                    Some(&payload),
+                    key_password.as_deref().map(String::as_str),
+                    Some(
+                        vault_password
+                            .as_deref()
+                            .map(String::as_str)
+                            .unwrap_or(&sync_password),
+                    ),
+                    expected_revision,
+                )?;
+                cfg.last_sync_at = Some(report.remote.updated_at);
+                cfg.last_sync_digest = Some(report.remote.payload_digest.clone());
+                cfg.last_sync_device = Some(report.remote.device_name.clone());
+                cfg.sequence = cfg.sequence.max(report.remote.sequence);
+                let _ = sync::save_config(&store.root, &cfg);
+                let mut snapshot = self.snapshot()?;
+                snapshot["restored_profile"] = id.into();
+                snapshot["sync_config"] = serde_json::to_value(cfg)?;
                 Ok(snapshot)
             }
         }

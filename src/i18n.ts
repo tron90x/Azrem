@@ -4,6 +4,7 @@ import { keyserverFr, keyserverEn, keyserverKab } from "./keyserver-i18n";
 import { smartcardFr, smartcardEn, smartcardKab } from "./smartcard-i18n";
 import { shamirFr, shamirEn, shamirKab } from "./shamir-i18n";
 import { onboardingFr, onboardingEn, onboardingKab } from "./onboarding-i18n";
+import { syncFr, syncEn, syncKab } from "./sync-i18n";
 import { filesFr, filesEn, filesKab } from "./files-i18n";
 import { editorFr, editorEn, editorKab } from "./editor-i18n";
 import { workspaceFr, workspaceEn, workspaceKab } from "./workspace-i18n";
@@ -28,6 +29,7 @@ const fr = {
   ...smartcardFr,
   ...shamirFr,
   ...onboardingFr,
+  ...syncFr,
   ...filesFr,
   ...editorFr,
   ...workspaceFr,
@@ -87,6 +89,7 @@ const en: Messages = {
   ...smartcardEn,
   ...shamirEn,
   ...onboardingEn,
+  ...syncEn,
   ...filesEn,
   ...editorEn,
   ...workspaceEn,
@@ -129,6 +132,7 @@ const kab: Messages = {
   ...smartcardKab,
   ...shamirKab,
   ...onboardingKab,
+  ...syncKab,
   ...filesKab,
   ...editorKab,
   ...workspaceKab,

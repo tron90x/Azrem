@@ -153,6 +153,9 @@ enum Request {
     Shamir {
         operation: ShamirAction,
     },
+    Sync {
+        operation: profiles::SyncRequest,
+    },
     Organize {
         expected_revision: u64,
         operation: OrganizationAction,
@@ -834,7 +837,7 @@ impl Store {
             Request::BrowserBridge { .. } => Err(invalid(
                 "browser bridge configuration requires its own dispatcher",
             )),
-            Request::Workspace { .. } => Err(invalid(
+            Request::Workspace { .. } | Request::Sync { .. } => Err(invalid(
                 "profile operations require the workspace dispatcher",
             )),
             Request::FileJobStart { .. }
@@ -1389,6 +1392,7 @@ async fn azrem(
                         })
                     }
                     Request::Workspace { operation } => profiles.handle(operation, &jobs),
+                    Request::Sync { operation } => profiles.handle_sync(operation),
                     Request::FileJobStart { batch } => {
                         let store = profiles.active()?;
                         store.expire_application()?;

@@ -1734,3 +1734,77 @@ test("onboarding wizard guides through 4 animated steps in fr, en, kab and persi
   await expect(page.locator("#onboarding-wizard")).toBeVisible();
   await expect(page.locator(".ob-stage")).toHaveAttribute("data-ob-step", "1");
 });
+
+test("encrypted multi-device sync saves config, pushes, inspects conflicts with XSS escaping, and pulls", async ({ page }) => {
+  await mockKeyservers(page);
+  await page.addInitScript(() => {
+    const globals = window as unknown as { requests: Record<string, any>[]; __TAURI_INTERNALS__: { invoke: (command: string, args: { request: Record<string, any> }) => Promise<any> } };
+    const invoke = globals.__TAURI_INTERNALS__.invoke;
+    let config = {
+      transport: "folder", folder_path: "", webdav_url: "", webdav_username: "",
+      device_id: "dev1", device_name: "ThinkPad", include_private: true, include_application: true,
+      sequence: 0, last_sync_at: null as number | null, last_sync_digest: null as string | null, last_sync_device: null as string | null,
+    };
+    globals.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      const request = args.request;
+      if (request.kind !== "sync") return invoke(command, args);
+      globals.requests.push(structuredClone(request));
+      const op = request.operation;
+      if (op.op === "get_config") return { config };
+      if (op.op === "save_config") {
+        config = { ...config, transport: op.transport, folder_path: op.folder_path, webdav_url: op.webdav_url, webdav_username: op.webdav_username, device_name: op.device_name, include_private: op.include_private, include_application: op.include_application };
+        return { config };
+      }
+      if (op.op === "push") {
+        config = { ...config, sequence: config.sequence + 1, last_sync_at: 1795865000, last_sync_digest: "d".repeat(64), last_sync_device: config.device_name };
+        return {
+          config,
+          remote: { device_id: "dev1", device_name: config.device_name, profile_name: "Default", sequence: config.sequence, updated_at: 1795865000, payload_digest: "d".repeat(64), size_bytes: 4096 },
+          summary: { application: true, name: "Default", created_at: 1795865000, includes_private: true, openpgp: 2, openpgp_private: 1, pq: 0, pq_private: 0, groups: 1, categories: 1, revocations: 0, unavailable_private_parts: 0, digest: "d".repeat(64), rpgp: 0, rpgp_private: 0 },
+        };
+      }
+      if (op.op === "inspect") {
+        return {
+          remote: { device_id: "dev2", device_name: "Phone <script>xss</script>", profile_name: "Work <script>bad</script>", sequence: 2, updated_at: 1795865500, payload_digest: "e".repeat(64), size_bytes: 8192 },
+          summary: { application: true, name: "Work", created_at: 1795865500, includes_private: true, openpgp: 3, openpgp_private: 1, pq: 1, pq_private: 1, groups: 2, categories: 1, revocations: 0, unavailable_private_parts: 0, digest: "e".repeat(64), rpgp: 0, rpgp_private: 0 },
+          conflict: "conflict",
+        };
+      }
+      const state = await invoke(command, { request: { kind: "bootstrap" } });
+      return { ...state, sync_config: { ...config, sequence: 2, last_sync_digest: "e".repeat(64) } };
+    };
+  });
+
+  await page.goto("/");
+  await page.locator('[data-page="workspaceProfiles"]').click();
+  await expect(page.locator("#sync-panel")).toBeVisible();
+
+  await page.locator("#sync-folder-path").fill("/home/user/Syncthing/Azrem");
+  await page.locator("#sync-device-name").fill("Fedora-Workstation");
+  await page.locator("#sync-config-form button[type='submit']").click();
+  await expect(page.locator("#status")).toContainText("Configuration de synchronisation enregistrée");
+
+  await page.locator("#sync-passphrase").fill("short");
+  await page.locator("#sync-push").click();
+  await expect(page.locator("#status")).toContainText("12 caractères");
+
+  await page.locator("#sync-passphrase").fill("very-strong-sync-passphrase-2026");
+  await page.locator("#sync-push").click();
+  await expect(page.locator("#status")).toContainText("Archive chiffrée envoyée");
+  await expect(page.locator("#sync-panel")).toContainText("Fedora-Workstation");
+
+  await page.locator("#sync-passphrase").fill("very-strong-sync-passphrase-2026");
+  await page.locator("#sync-inspect").click();
+  await expect(page.locator("#sync-inspect-result")).toBeVisible();
+  await expect(page.locator("#sync-inspect-result")).toContainText("Conflit détecté");
+  await expect(page.locator("#sync-inspect-result")).toContainText("Phone <script>xss</script>");
+  await expect(page.locator("#sync-inspect-result script")).toHaveCount(0);
+
+  await page.locator("#sync-passphrase").fill("very-strong-sync-passphrase-2026");
+  await page.locator("#sync-pull").click();
+  await expect(page.locator("#status")).toContainText("Profil synchronisé restauré");
+  await expect(page.locator("#sync-inspect-result")).toHaveCount(0);
+
+  await page.locator("#language").selectOption("kab");
+  await expect(page.locator("#sync-panel")).toContainText("Amtawi s uwgelhen gar yibenkan");
+});
