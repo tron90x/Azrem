@@ -220,6 +220,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "time",
+ "x25519-dalek",
  "zeroize",
 ]
 

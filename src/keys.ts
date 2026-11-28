@@ -17,6 +17,7 @@ export const previewProfiles: Record<"openpgp" | "pq", GenerationProfile[]> = {
   ],
   pq: [
     { id: "mlkem1024_mldsa87", default: true, parameters: [pq("sign", "ML-DSA-87", 2592, 5), pq("encrypt", "ML-KEM-1024", 1568, 5)] },
+    { id: "x25519_mlkem1024_ed25519_mldsa87", default: false, parameters: [pq("sign", "Ed25519+ML-DSA-87", 2624, 5), pq("encrypt", "X25519+ML-KEM-1024", 1600, 5)] },
     { id: "mlkem768_mldsa65", default: false, parameters: [pq("sign", "ML-DSA-65", 1952, 3), pq("encrypt", "ML-KEM-768", 1184, 3)] },
   ],
 };

@@ -27,6 +27,7 @@ ripemd = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ed25519-dalek = "2"
+x25519-dalek = { version = "2", features = ["static_secrets"] }
 semver = "1"
 sha2 = "0.10"
 subtle = "2"

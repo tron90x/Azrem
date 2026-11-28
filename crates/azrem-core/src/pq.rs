@@ -9,7 +9,9 @@ use chacha20poly1305::{
     aead::{Aead, KeyInit, Payload},
     XChaCha20Poly1305, XNonce,
 };
+use ed25519_dalek::{Signer as _, SigningKey as EdSigningKey, VerifyingKey as EdVerifyingKey};
 use hkdf::Hkdf;
+use x25519_dalek::{PublicKey as X25519Public, StaticSecret as X25519Secret};
 use pqcrypto_traits::{
     kem::{Ciphertext as _, PublicKey as _, SecretKey as _, SharedSecret as _},
     sign::{DetachedSignature as _, PublicKey as _, SecretKey as _},
@@ -38,6 +40,7 @@ pub enum Profile {
     Standard,
     #[default]
     Maximum,
+    HybridMaximum,
 }
 
 impl Profile {
@@ -45,6 +48,7 @@ impl Profile {
         match id {
             "mlkem768_mldsa65" => Ok(Self::Standard),
             "mlkem1024_mldsa87" => Ok(Self::Maximum),
+            "x25519_mlkem1024_ed25519_mldsa87" => Ok(Self::HybridMaximum),
             _ => Err(invalid("unsupported PQ generation profile")),
         }
     }
@@ -53,6 +57,7 @@ impl Profile {
         match suite {
             "ML-KEM-768/ML-DSA-65" => Ok(Self::Standard),
             "ML-KEM-1024/ML-DSA-87" => Ok(Self::Maximum),
+            "X25519+ML-KEM-1024/Ed25519+ML-DSA-87" => Ok(Self::HybridMaximum),
             _ => Err(invalid("unsupported PQ identity suite")),
         }
     }
@@ -61,6 +66,7 @@ impl Profile {
         match self {
             Self::Standard => "ML-KEM-768/ML-DSA-65",
             Self::Maximum => "ML-KEM-1024/ML-DSA-87",
+            Self::HybridMaximum => "X25519+ML-KEM-1024/Ed25519+ML-DSA-87",
         }
     }
 
@@ -68,6 +74,7 @@ impl Profile {
         match self {
             Self::Standard => "ML-KEM-768/HKDF-SHA256/XChaCha20Poly1305",
             Self::Maximum => "ML-KEM-1024/HKDF-SHA256/XChaCha20Poly1305",
+            Self::HybridMaximum => "X25519+ML-KEM-1024/HKDF-SHA256/XChaCha20Poly1305",
         }
     }
 
@@ -75,6 +82,7 @@ impl Profile {
         match self {
             Self::Standard => "ML-DSA-65",
             Self::Maximum => "ML-DSA-87",
+            Self::HybridMaximum => "Ed25519+ML-DSA-87",
         }
     }
 
@@ -94,6 +102,13 @@ impl Profile {
                 pqcrypto_mldsa::mldsa87::public_key_bytes(),
                 5,
             ),
+            Self::HybridMaximum => (
+                "X25519+ML-KEM-1024",
+                32 + pqcrypto_mlkem::mlkem1024::public_key_bytes(),
+                "Ed25519+ML-DSA-87",
+                32 + pqcrypto_mldsa::mldsa87::public_key_bytes(),
+                5,
+            ),
         };
         [
             ("sign", dsa_name, dsa_bytes),
@@ -111,40 +126,320 @@ impl Profile {
     }
 }
 
-// Dispatch only between explicitly supported parameter sets; no fallback.
-macro_rules! with_kem {
-    ($profile:expr, |$module:ident| $body:expr) => {
-        match $profile {
-            Profile::Standard => {
-                use pqcrypto_mlkem::mlkem768 as $module;
-                $body
-            }
-            Profile::Maximum => {
-                use pqcrypto_mlkem::mlkem1024 as $module;
-                $body
-            }
-        }
-    };
+fn hybrid_kem_combine(
+    ss_mlkem: &[u8],
+    ss_x25519: &[u8; 32],
+    eph_pk: &[u8; 32],
+    recip_pk: &[u8; 32],
+) -> Zeroizing<[u8; 32]> {
+    let mut hash = Sha256::new();
+    hash.update(b"Azrem-Hybrid-KEM-v1\0");
+    hash.update(ss_mlkem);
+    hash.update(ss_x25519);
+    hash.update(eph_pk);
+    hash.update(recip_pk);
+    Zeroizing::new(hash.finalize().into())
 }
 
-macro_rules! with_dsa {
-    ($profile:expr, |$module:ident| $body:expr) => {
-        match $profile {
-            Profile::Standard => {
-                use pqcrypto_mldsa::mldsa65 as $module;
-                $body
-            }
-            Profile::Maximum => {
-                use pqcrypto_mldsa::mldsa87 as $module;
-                $body
-            }
+fn kem_keypair(profile: Profile) -> (Vec<u8>, Zeroizing<Vec<u8>>) {
+    match profile {
+        Profile::Standard => {
+            let (pk, sk) = pqcrypto_mlkem::mlkem768::keypair();
+            (pk.as_bytes().to_vec(), Zeroizing::new(sk.as_bytes().to_vec()))
         }
-    };
+        Profile::Maximum => {
+            let (pk, sk) = pqcrypto_mlkem::mlkem1024::keypair();
+            (pk.as_bytes().to_vec(), Zeroizing::new(sk.as_bytes().to_vec()))
+        }
+        Profile::HybridMaximum => {
+            let x_sk = X25519Secret::random_from_rng(OsRng);
+            let x_pk = X25519Public::from(&x_sk);
+            let (pq_pk, pq_sk) = pqcrypto_mlkem::mlkem1024::keypair();
+            let mut pk = Vec::with_capacity(32 + pq_pk.as_bytes().len());
+            pk.extend_from_slice(x_pk.as_bytes());
+            pk.extend_from_slice(pq_pk.as_bytes());
+            let mut sk = Zeroizing::new(Vec::with_capacity(32 + pq_sk.as_bytes().len()));
+            sk.extend_from_slice(&x_sk.to_bytes());
+            sk.extend_from_slice(pq_sk.as_bytes());
+            (pk, sk)
+        }
+    }
+}
+
+fn kem_validate_public(profile: Profile, bytes: &[u8]) -> Result<()> {
+    match profile {
+        Profile::Standard => pqcrypto_mlkem::mlkem768::PublicKey::from_bytes(bytes)
+            .map(|_| ())
+            .map_err(|_| invalid("invalid ML-KEM public key")),
+        Profile::Maximum => pqcrypto_mlkem::mlkem1024::PublicKey::from_bytes(bytes)
+            .map(|_| ())
+            .map_err(|_| invalid("invalid ML-KEM public key")),
+        Profile::HybridMaximum => {
+            if bytes.len() != 32 + pqcrypto_mlkem::mlkem1024::public_key_bytes() {
+                return Err(invalid("invalid hybrid KEM public key length"));
+            }
+            if bytes[..32].iter().all(|&b| b == 0) {
+                return Err(invalid("invalid X25519 public key"));
+            }
+            pqcrypto_mlkem::mlkem1024::PublicKey::from_bytes(&bytes[32..])
+                .map(|_| ())
+                .map_err(|_| invalid("invalid ML-KEM public key"))
+        }
+    }
+}
+
+fn kem_encapsulate(profile: Profile, pk_bytes: &[u8]) -> Result<(Zeroizing<Vec<u8>>, Vec<u8>)> {
+    match profile {
+        Profile::Standard => {
+            let pk = pqcrypto_mlkem::mlkem768::PublicKey::from_bytes(pk_bytes)
+                .map_err(|_| invalid("invalid KEM key"))?;
+            let (shared, ct) = pqcrypto_mlkem::mlkem768::encapsulate(&pk);
+            Ok((Zeroizing::new(shared.as_bytes().to_vec()), ct.as_bytes().to_vec()))
+        }
+        Profile::Maximum => {
+            let pk = pqcrypto_mlkem::mlkem1024::PublicKey::from_bytes(pk_bytes)
+                .map_err(|_| invalid("invalid KEM key"))?;
+            let (shared, ct) = pqcrypto_mlkem::mlkem1024::encapsulate(&pk);
+            Ok((Zeroizing::new(shared.as_bytes().to_vec()), ct.as_bytes().to_vec()))
+        }
+        Profile::HybridMaximum => {
+            if pk_bytes.len() != 32 + pqcrypto_mlkem::mlkem1024::public_key_bytes() {
+                return Err(invalid("invalid hybrid KEM public key"));
+            }
+            let recip_x_bytes: [u8; 32] = pk_bytes[..32]
+                .try_into()
+                .map_err(|_| invalid("invalid X25519 public key"))?;
+            let recip_x = X25519Public::from(recip_x_bytes);
+            let eph_sk = X25519Secret::random_from_rng(OsRng);
+            let eph_pk = X25519Public::from(&eph_sk);
+            let ss_x = Zeroizing::new(eph_sk.diffie_hellman(&recip_x).to_bytes());
+            if ss_x.iter().all(|&b| b == 0) {
+                return Err(Error::Authentication);
+            }
+            let pq_pk = pqcrypto_mlkem::mlkem1024::PublicKey::from_bytes(&pk_bytes[32..])
+                .map_err(|_| invalid("invalid ML-KEM public key"))?;
+            let (ss_pq, ct_pq) = pqcrypto_mlkem::mlkem1024::encapsulate(&pq_pk);
+            let combined = hybrid_kem_combine(
+                ss_pq.as_bytes(),
+                &ss_x,
+                eph_pk.as_bytes(),
+                &recip_x_bytes,
+            );
+            let mut ct = Vec::with_capacity(32 + ct_pq.as_bytes().len());
+            ct.extend_from_slice(eph_pk.as_bytes());
+            ct.extend_from_slice(ct_pq.as_bytes());
+            Ok((Zeroizing::new(combined.to_vec()), ct))
+        }
+    }
+}
+
+fn kem_decapsulate(
+    profile: Profile,
+    ct_bytes: &[u8],
+    sk_bytes: &[u8],
+    pk_bytes: &[u8],
+) -> Result<Zeroizing<Vec<u8>>> {
+    match profile {
+        Profile::Standard => {
+            let sk = pqcrypto_mlkem::mlkem768::SecretKey::from_bytes(sk_bytes)
+                .map_err(|_| invalid("invalid secret key"))?;
+            let ct = pqcrypto_mlkem::mlkem768::Ciphertext::from_bytes(ct_bytes)
+                .map_err(|_| invalid("invalid encapsulation"))?;
+            Ok(Zeroizing::new(
+                pqcrypto_mlkem::mlkem768::decapsulate(&ct, &sk)
+                    .as_bytes()
+                    .to_vec(),
+            ))
+        }
+        Profile::Maximum => {
+            let sk = pqcrypto_mlkem::mlkem1024::SecretKey::from_bytes(sk_bytes)
+                .map_err(|_| invalid("invalid secret key"))?;
+            let ct = pqcrypto_mlkem::mlkem1024::Ciphertext::from_bytes(ct_bytes)
+                .map_err(|_| invalid("invalid encapsulation"))?;
+            Ok(Zeroizing::new(
+                pqcrypto_mlkem::mlkem1024::decapsulate(&ct, &sk)
+                    .as_bytes()
+                    .to_vec(),
+            ))
+        }
+        Profile::HybridMaximum => {
+            if sk_bytes.len() != 32 + pqcrypto_mlkem::mlkem1024::secret_key_bytes()
+                || ct_bytes.len() != 32 + pqcrypto_mlkem::mlkem1024::ciphertext_bytes()
+                || pk_bytes.len() != 32 + pqcrypto_mlkem::mlkem1024::public_key_bytes()
+            {
+                return Err(invalid("invalid hybrid KEM material"));
+            }
+            let x_sk_bytes: [u8; 32] = sk_bytes[..32]
+                .try_into()
+                .map_err(|_| invalid("invalid X25519 secret key"))?;
+            let eph_pk_bytes: [u8; 32] = ct_bytes[..32]
+                .try_into()
+                .map_err(|_| invalid("invalid X25519 encapsulation"))?;
+            let recip_pk_bytes: [u8; 32] = pk_bytes[..32]
+                .try_into()
+                .map_err(|_| invalid("invalid X25519 public key"))?;
+            let x_sk = X25519Secret::from(x_sk_bytes);
+            let ss_x = Zeroizing::new(x_sk.diffie_hellman(&X25519Public::from(eph_pk_bytes)).to_bytes());
+            if ss_x.iter().all(|&b| b == 0) {
+                return Err(Error::Authentication);
+            }
+            let pq_sk = pqcrypto_mlkem::mlkem1024::SecretKey::from_bytes(&sk_bytes[32..])
+                .map_err(|_| invalid("invalid ML-KEM secret key"))?;
+            let pq_ct = pqcrypto_mlkem::mlkem1024::Ciphertext::from_bytes(&ct_bytes[32..])
+                .map_err(|_| invalid("invalid ML-KEM encapsulation"))?;
+            let ss_pq = pqcrypto_mlkem::mlkem1024::decapsulate(&pq_ct, &pq_sk);
+            let combined = hybrid_kem_combine(
+                ss_pq.as_bytes(),
+                &ss_x,
+                &eph_pk_bytes,
+                &recip_pk_bytes,
+            );
+            Ok(Zeroizing::new(combined.to_vec()))
+        }
+    }
+}
+
+fn sign_keypair(profile: Profile) -> (Vec<u8>, Zeroizing<Vec<u8>>) {
+    match profile {
+        Profile::Standard => {
+            let (pk, sk) = pqcrypto_mldsa::mldsa65::keypair();
+            (pk.as_bytes().to_vec(), Zeroizing::new(sk.as_bytes().to_vec()))
+        }
+        Profile::Maximum => {
+            let (pk, sk) = pqcrypto_mldsa::mldsa87::keypair();
+            (pk.as_bytes().to_vec(), Zeroizing::new(sk.as_bytes().to_vec()))
+        }
+        Profile::HybridMaximum => {
+            let mut seed = Zeroizing::new([0u8; 32]);
+            OsRng.fill_bytes(seed.as_mut());
+            let ed_sk = EdSigningKey::from_bytes(&seed);
+            let ed_pk = ed_sk.verifying_key();
+            let (pq_pk, pq_sk) = pqcrypto_mldsa::mldsa87::keypair();
+            let mut pk = Vec::with_capacity(32 + pq_pk.as_bytes().len());
+            pk.extend_from_slice(ed_pk.as_bytes());
+            pk.extend_from_slice(pq_pk.as_bytes());
+            let mut sk = Zeroizing::new(Vec::with_capacity(32 + pq_sk.as_bytes().len()));
+            sk.extend_from_slice(&ed_sk.to_bytes());
+            sk.extend_from_slice(pq_sk.as_bytes());
+            (pk, sk)
+        }
+    }
+}
+
+fn sign_validate_public(profile: Profile, bytes: &[u8]) -> Result<()> {
+    match profile {
+        Profile::Standard => pqcrypto_mldsa::mldsa65::PublicKey::from_bytes(bytes)
+            .map(|_| ())
+            .map_err(|_| invalid("invalid ML-DSA public key")),
+        Profile::Maximum => pqcrypto_mldsa::mldsa87::PublicKey::from_bytes(bytes)
+            .map(|_| ())
+            .map_err(|_| invalid("invalid ML-DSA public key")),
+        Profile::HybridMaximum => {
+            if bytes.len() != 32 + pqcrypto_mldsa::mldsa87::public_key_bytes() {
+                return Err(invalid("invalid hybrid signing public key length"));
+            }
+            let ed_bytes: [u8; 32] = bytes[..32]
+                .try_into()
+                .map_err(|_| invalid("invalid Ed25519 public key"))?;
+            EdVerifyingKey::from_bytes(&ed_bytes)
+                .map_err(|_| invalid("invalid Ed25519 public key"))?;
+            pqcrypto_mldsa::mldsa87::PublicKey::from_bytes(&bytes[32..])
+                .map(|_| ())
+                .map_err(|_| invalid("invalid ML-DSA public key"))
+        }
+    }
+}
+
+fn sign_detached(profile: Profile, msg: &[u8], sk_bytes: &[u8]) -> Result<Vec<u8>> {
+    match profile {
+        Profile::Standard => {
+            let key = pqcrypto_mldsa::mldsa65::SecretKey::from_bytes(sk_bytes)
+                .map_err(|_| invalid("invalid signing key"))?;
+            Ok(pqcrypto_mldsa::mldsa65::detached_sign(msg, &key)
+                .as_bytes()
+                .to_vec())
+        }
+        Profile::Maximum => {
+            let key = pqcrypto_mldsa::mldsa87::SecretKey::from_bytes(sk_bytes)
+                .map_err(|_| invalid("invalid signing key"))?;
+            Ok(pqcrypto_mldsa::mldsa87::detached_sign(msg, &key)
+                .as_bytes()
+                .to_vec())
+        }
+        Profile::HybridMaximum => {
+            if sk_bytes.len() != 32 + pqcrypto_mldsa::mldsa87::secret_key_bytes() {
+                return Err(invalid("invalid hybrid signing key"));
+            }
+            let ed_bytes: [u8; 32] = sk_bytes[..32]
+                .try_into()
+                .map_err(|_| invalid("invalid Ed25519 secret key"))?;
+            let ed_sk = EdSigningKey::from_bytes(&ed_bytes);
+            let ed_sig = ed_sk.sign(msg);
+            let pq_sk = pqcrypto_mldsa::mldsa87::SecretKey::from_bytes(&sk_bytes[32..])
+                .map_err(|_| invalid("invalid ML-DSA signing key"))?;
+            let pq_sig = pqcrypto_mldsa::mldsa87::detached_sign(msg, &pq_sk);
+            let mut out = Vec::with_capacity(64 + pq_sig.as_bytes().len());
+            out.extend_from_slice(&ed_sig.to_bytes());
+            out.extend_from_slice(pq_sig.as_bytes());
+            Ok(out)
+        }
+    }
+}
+
+fn verify_detached(profile: Profile, msg: &[u8], sig_bytes: &[u8], pk_bytes: &[u8]) -> Result<()> {
+    match profile {
+        Profile::Standard => {
+            let key = pqcrypto_mldsa::mldsa65::PublicKey::from_bytes(pk_bytes)
+                .map_err(|_| invalid("invalid signing public key"))?;
+            let sig = pqcrypto_mldsa::mldsa65::DetachedSignature::from_bytes(sig_bytes)
+                .map_err(|_| invalid("invalid signature bytes"))?;
+            pqcrypto_mldsa::mldsa65::verify_detached_signature(&sig, msg, &key)
+                .map_err(|_| Error::Authentication)
+        }
+        Profile::Maximum => {
+            let key = pqcrypto_mldsa::mldsa87::PublicKey::from_bytes(pk_bytes)
+                .map_err(|_| invalid("invalid signing public key"))?;
+            let sig = pqcrypto_mldsa::mldsa87::DetachedSignature::from_bytes(sig_bytes)
+                .map_err(|_| invalid("invalid signature bytes"))?;
+            pqcrypto_mldsa::mldsa87::verify_detached_signature(&sig, msg, &key)
+                .map_err(|_| Error::Authentication)
+        }
+        Profile::HybridMaximum => {
+            if pk_bytes.len() != 32 + pqcrypto_mldsa::mldsa87::public_key_bytes()
+                || sig_bytes.len() != 64 + pqcrypto_mldsa::mldsa87::signature_bytes()
+            {
+                return Err(invalid("invalid hybrid signature or key length"));
+            }
+            let ed_pk_bytes: [u8; 32] = pk_bytes[..32]
+                .try_into()
+                .map_err(|_| invalid("invalid Ed25519 public key"))?;
+            let ed_sig_bytes: [u8; 64] = sig_bytes[..64]
+                .try_into()
+                .map_err(|_| invalid("invalid Ed25519 signature"))?;
+            let ed_pk = EdVerifyingKey::from_bytes(&ed_pk_bytes)
+                .map_err(|_| invalid("invalid Ed25519 public key"))?;
+            let ed_sig = ed25519_dalek::Signature::from_bytes(&ed_sig_bytes);
+            ed_pk
+                .verify_strict(msg, &ed_sig)
+                .map_err(|_| Error::Authentication)?;
+            let pq_pk = pqcrypto_mldsa::mldsa87::PublicKey::from_bytes(&pk_bytes[32..])
+                .map_err(|_| invalid("invalid ML-DSA public key"))?;
+            let pq_sig = pqcrypto_mldsa::mldsa87::DetachedSignature::from_bytes(&sig_bytes[64..])
+                .map_err(|_| invalid("invalid ML-DSA signature"))?;
+            pqcrypto_mldsa::mldsa87::verify_detached_signature(&pq_sig, msg, &pq_pk)
+                .map_err(|_| Error::Authentication)
+        }
+    }
 }
 
 pub fn generation_profiles() -> Vec<GenerationProfile> {
     [
         (Profile::Maximum, "mlkem1024_mldsa87", true),
+        (
+            Profile::HybridMaximum,
+            "x25519_mlkem1024_ed25519_mldsa87",
+            false,
+        ),
         (Profile::Standard, "mlkem768_mldsa65", false),
     ]
     .into_iter()
@@ -315,12 +610,8 @@ impl PublicIdentity {
         }
         let k = decode(&self.kem)?;
         let s = decode(&self.signing)?;
-        with_kem!(profile, |kem| kem::PublicKey::from_bytes(&k)
-            .map(|_| ())
-            .map_err(|_| invalid("invalid ML-KEM public key")))?;
-        with_dsa!(profile, |dsa| dsa::PublicKey::from_bytes(&s)
-            .map(|_| ())
-            .map_err(|_| invalid("invalid ML-DSA public key")))?;
+        kem_validate_public(profile, &k)?;
+        sign_validate_public(profile, &s)?;
         if self.fingerprint != fingerprint(&k, &s) {
             return Err(invalid("public fingerprint mismatch"));
         }
@@ -333,20 +624,8 @@ pub fn generate(label: &str) -> Result<Identity> {
 }
 
 pub fn generate_with_profile(label: &str, profile: Profile) -> Result<Identity> {
-    let (kp, ks) = with_kem!(profile, |kem| {
-        let (pk, sk) = kem::keypair();
-        (
-            pk.as_bytes().to_vec(),
-            Zeroizing::new(sk.as_bytes().to_vec()),
-        )
-    });
-    let (sp, ss) = with_dsa!(profile, |dsa| {
-        let (pk, sk) = dsa::keypair();
-        (
-            pk.as_bytes().to_vec(),
-            Zeroizing::new(sk.as_bytes().to_vec()),
-        )
-    });
+    let (kp, ks) = kem_keypair(profile);
+    let (sp, ss) = sign_keypair(profile);
     let public = PublicIdentity {
         kind: "azrem-pq-public".into(),
         version: 1,
@@ -447,16 +726,13 @@ pub fn unlock(text: &str, password: &str) -> Result<Identity> {
         kem_secret: Zeroizing::new(decode(&payload.kem)?),
         signing_secret: Zeroizing::new(decode(&payload.signing)?),
     };
-    with_kem!(identity.public.profile()?, |kem| {
-        let sk = kem::SecretKey::from_bytes(&identity.kem_secret)
-            .map_err(|_| invalid("invalid KEM secret key"))?;
-        let pk = kem::PublicKey::from_bytes(&decode(&identity.public.kem)?)
-            .map_err(|_| invalid("invalid KEM public key"))?;
-        let (shared, ct) = kem::encapsulate(&pk);
-        if shared.as_bytes() != kem::decapsulate(&ct, &sk).as_bytes() {
-            return Err(Error::Authentication);
-        }
-    });
+    let profile = identity.public.profile()?;
+    let pk_bytes = decode(&identity.public.kem)?;
+    let (shared, ct) = kem_encapsulate(profile, &pk_bytes)?;
+    let decapped = kem_decapsulate(profile, &ct, &identity.kem_secret, &pk_bytes)?;
+    if shared.as_slice() != decapped.as_slice() {
+        return Err(Error::Authentication);
+    }
     verify(
         &identity.public,
         b"Azrem key consistency check",
@@ -479,15 +755,7 @@ pub fn encrypt(public: &PublicIdentity, plaintext: &[u8]) -> Result<String> {
     }
     public.validate()?;
     let profile = public.profile()?;
-    let (shared, ct) = with_kem!(profile, |kem| {
-        let pk = kem::PublicKey::from_bytes(&decode(&public.kem)?)
-            .map_err(|_| invalid("invalid KEM key"))?;
-        let (shared, ct) = kem::encapsulate(&pk);
-        (
-            Zeroizing::new(shared.as_bytes().to_vec()),
-            ct.as_bytes().to_vec(),
-        )
-    });
+    let (shared, ct) = kem_encapsulate(profile, &decode(&public.kem)?)?;
     let mut nonce = [0u8; 24];
     OsRng.fill_bytes(&mut nonce);
     let header = Header {
@@ -531,15 +799,7 @@ fn wrap_key_for_recipient(
 ) -> Result<RecipientEntryV2> {
     public.validate()?;
     let profile = public.profile()?;
-    let (shared, ct) = with_kem!(profile, |kem| {
-        let pk = kem::PublicKey::from_bytes(&decode(&public.kem)?)
-            .map_err(|_| invalid("invalid KEM key"))?;
-        let (shared, ct) = kem::encapsulate(&pk);
-        (
-            Zeroizing::new(shared.as_bytes().to_vec()),
-            ct.as_bytes().to_vec(),
-        )
-    });
+    let (shared, ct) = kem_encapsulate(profile, &decode(&public.kem)?)?;
     let aad = wrap_aad(&public.fingerprint, &public.suite, &ct);
     let mut kek = Zeroizing::new([0u8; 32]);
     Hkdf::<Sha256>::new(Some(b"Azrem PQ wrap v2"), &shared)
@@ -578,13 +838,12 @@ fn unwrap_cek(identity: &Identity, entries: &[RecipientEntryV2]) -> Result<Zeroi
         return Err(invalid("PQ recipient suite mismatch"));
     }
     let ct_bytes = decode(&entry.kem_ciphertext)?;
-    let shared = with_kem!(profile, |kem| {
-        let sk = kem::SecretKey::from_bytes(&identity.kem_secret)
-            .map_err(|_| invalid("invalid secret key"))?;
-        let ct = kem::Ciphertext::from_bytes(&ct_bytes)
-            .map_err(|_| invalid("invalid encapsulation"))?;
-        Zeroizing::new(kem::decapsulate(&ct, &sk).as_bytes().to_vec())
-    });
+    let shared = kem_decapsulate(
+        profile,
+        &ct_bytes,
+        &identity.kem_secret,
+        &decode(&identity.public.kem)?,
+    )?;
     let aad = wrap_aad(&entry.recipient, &entry.suite, &ct_bytes);
     let mut kek = Zeroizing::new([0u8; 32]);
     Hkdf::<Sha256>::new(Some(b"Azrem PQ wrap v2"), &shared)
@@ -695,13 +954,12 @@ pub fn decrypt(identity: &Identity, text: &str) -> Result<Zeroizing<Vec<u8>>> {
     if h.recipient != identity.public.fingerprint {
         return Err(Error::Authentication);
     }
-    let shared = with_kem!(profile, |kem| {
-        let sk = kem::SecretKey::from_bytes(&identity.kem_secret)
-            .map_err(|_| invalid("invalid secret key"))?;
-        let ct = kem::Ciphertext::from_bytes(&decode(&h.kem_ciphertext)?)
-            .map_err(|_| invalid("invalid encapsulation"))?;
-        Zeroizing::new(kem::decapsulate(&ct, &sk).as_bytes().to_vec())
-    });
+    let shared = kem_decapsulate(
+        profile,
+        &decode(&h.kem_ciphertext)?,
+        &identity.kem_secret,
+        &decode(&identity.public.kem)?,
+    )?;
     let aad = serde_json::to_vec(h)?;
     let key = message_key(&shared, &aad)?;
     let plaintext = Zeroizing::new(
@@ -979,16 +1237,11 @@ pub fn sign(identity: &Identity, message: &[u8]) -> Result<String> {
         return Err(Error::TooLarge);
     }
     let profile = identity.public.profile()?;
-    let signature = with_dsa!(profile, |dsa| {
-        let key = dsa::SecretKey::from_bytes(&identity.signing_secret)
-            .map_err(|_| invalid("invalid signing key"))?;
-        dsa::detached_sign(
-            &signature_input(&identity.public.fingerprint, message),
-            &key,
-        )
-        .as_bytes()
-        .to_vec()
-    });
+    let signature = sign_detached(
+        profile,
+        &signature_input(&identity.public.fingerprint, message),
+        &identity.signing_secret,
+    )?;
     Ok(serde_json::to_string_pretty(&Signature {
         kind: "azrem-pq-signature".into(),
         version: 1,
@@ -1014,14 +1267,12 @@ pub fn verify(public: &PublicIdentity, message: &[u8], text: &str) -> Result<()>
     if signature.signer != public.fingerprint {
         return Err(Error::Authentication);
     }
-    with_dsa!(profile, |dsa| {
-        let key = dsa::PublicKey::from_bytes(&decode(&public.signing)?)
-            .map_err(|_| invalid("invalid signing public key"))?;
-        let sig = dsa::DetachedSignature::from_bytes(&decode(&signature.signature)?)
-            .map_err(|_| invalid("invalid signature bytes"))?;
-        dsa::verify_detached_signature(&sig, &signature_input(&public.fingerprint, message), &key)
-            .map_err(|_| Error::Authentication)
-    })
+    verify_detached(
+        profile,
+        &signature_input(&public.fingerprint, message),
+        &decode(&signature.signature)?,
+        &decode(&public.signing)?,
+    )
 }
 
 #[cfg(test)]
@@ -1051,7 +1302,8 @@ mod tests {
             verify(&restored.public, b"signed payload", &signature).unwrap();
             let opposite = match profile {
                 Profile::Standard => Profile::Maximum,
-                Profile::Maximum => Profile::Standard,
+                Profile::Maximum => Profile::HybridMaximum,
+                Profile::HybridMaximum => Profile::Standard,
             };
             let mut changed: serde_json::Value = serde_json::from_str(&encrypted).unwrap();
             changed["header"]["suite"] = opposite.message_suite().into();
@@ -1231,5 +1483,59 @@ mod tests {
         decrypt_file_stream(&alice, &legacy_enc, &legacy_out, &Control::default(), |_| {})
             .unwrap();
         assert_eq!(std::fs::read(&legacy_out).unwrap(), b"legacy v1");
+    }
+
+    #[test]
+    fn hybrid_x25519_mlkem1024_and_ed25519_mldsa87_roundtrip_and_dual_tamper_resistance() {
+        let hybrid = generate_with_profile("Hybrid Alice", Profile::HybridMaximum).unwrap();
+        let pure_pq = generate_with_profile("Pure PQ Bob", Profile::Maximum).unwrap();
+
+        assert_eq!(decode(&hybrid.public.kem).unwrap().len(), 32 + 1568);
+        assert_eq!(decode(&hybrid.public.signing).unwrap().len(), 32 + 2592);
+
+        // Seal & unlock hybrid vault
+        let locked = seal(&hybrid, "hybrid-strong-passphrase").unwrap();
+        let unlocked = unlock(&locked, "hybrid-strong-passphrase").unwrap();
+
+        // v1 single-recipient hybrid encrypt/decrypt
+        let ct_v1 = encrypt(&hybrid.public, b"hybrid v1 secret").unwrap();
+        assert_eq!(decrypt(&unlocked, &ct_v1).unwrap().as_slice(), b"hybrid v1 secret");
+
+        // v2 multi-recipient mixing Hybrid + pure ML-KEM-1024 in the SAME ciphertext
+        let ct_v2 = encrypt_many(&[&hybrid.public, &pure_pq.public], b"mixed recipients").unwrap();
+        assert_eq!(decrypt(&unlocked, &ct_v2).unwrap().as_slice(), b"mixed recipients");
+        assert_eq!(decrypt(&pure_pq, &ct_v2).unwrap().as_slice(), b"mixed recipients");
+
+        // Tampering with ONLY the X25519 ephemeral key half of KEM ciphertext fails decryption
+        let mut msg_x: Message = serde_json::from_str(&ct_v1).unwrap();
+        let mut kem_ct = decode(&msg_x.header.kem_ciphertext).unwrap();
+        kem_ct[0] ^= 0x01;
+        msg_x.header.kem_ciphertext = B64.encode(&kem_ct);
+        assert!(decrypt(&unlocked, &serde_json::to_string(&msg_x).unwrap()).is_err());
+
+        // Tampering with ONLY the ML-KEM-1024 half of KEM ciphertext fails decryption
+        let mut msg_pq: Message = serde_json::from_str(&ct_v1).unwrap();
+        let mut kem_ct2 = decode(&msg_pq.header.kem_ciphertext).unwrap();
+        kem_ct2[40] ^= 0x01;
+        msg_pq.header.kem_ciphertext = B64.encode(&kem_ct2);
+        assert!(decrypt(&unlocked, &serde_json::to_string(&msg_pq).unwrap()).is_err());
+
+        // Hybrid Ed25519+ML-DSA-87 sign & verify
+        let sig_json = sign(&unlocked, b"signed hybrid message").unwrap();
+        verify(&hybrid.public, b"signed hybrid message", &sig_json).unwrap();
+
+        // Tampering with ONLY the Ed25519 half of signature MUST fail
+        let mut sig_ed: Signature = serde_json::from_str(&sig_json).unwrap();
+        let mut raw_sig = decode(&sig_ed.signature).unwrap();
+        raw_sig[5] ^= 0x80;
+        sig_ed.signature = B64.encode(&raw_sig);
+        assert!(verify(&hybrid.public, b"signed hybrid message", &serde_json::to_string(&sig_ed).unwrap()).is_err());
+
+        // Tampering with ONLY the ML-DSA-87 half of signature MUST fail
+        let mut sig_mldsa: Signature = serde_json::from_str(&sig_json).unwrap();
+        let mut raw_sig2 = decode(&sig_mldsa.signature).unwrap();
+        raw_sig2[100] ^= 0x80;
+        sig_mldsa.signature = B64.encode(&raw_sig2);
+        assert!(verify(&hybrid.public, b"signed hybrid message", &serde_json::to_string(&sig_mldsa).unwrap()).is_err());
     }
 }
