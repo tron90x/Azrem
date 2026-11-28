@@ -1,0 +1,139 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" width="1200" height="760" fill="none">
+  <defs>
+    <radialGradient id="vignette" cx="62%" cy="56%" r="54%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="58%" stop-color="#ffffff" stop-opacity="0.72"/>
+      <stop offset="86%" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="goldLine" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f6da96"/>
+      <stop offset="55%" stop-color="#e0b458"/>
+      <stop offset="100%" stop-color="#b97842"/>
+    </linearGradient>
+    <linearGradient id="oculusBeam" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#fae2a2" stop-opacity="0.45"/>
+      <stop offset="65%" stop-color="#e0b458" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#e0b458" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="fadeMask">
+      <rect width="1200" height="760" fill="url(#vignette)"/>
+    </mask>
+  </defs>
+
+  <g mask="url(#fadeMask)" stroke="url(#goldLine)" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Subtle luminous shaft descending from the Pantheon Oculus -->
+    <polygon points="710,164 770,164 875,670 605,670" fill="url(#oculusBeam)" stroke="none"/>
+
+    <!-- Faint receding Colosseum triple-tier arcades (left background) -->
+    <g opacity="0.52" stroke-width="1.05">
+      <!-- Cornice bands -->
+      <path d="M 70 432 Q 290 404 510 420"/>
+      <path d="M 70 508 Q 290 484 510 498"/>
+      <path d="M 70 584 Q 290 564 510 576"/>
+      <path d="M 60 660 L 520 660"/>
+      <!-- Tier 3 arches -->
+      <path d="M 110 503 V 462 A 22 22 0 0 1 154 462 V 499"/>
+      <path d="M 180 496 V 454 A 22 22 0 0 1 224 454 V 493"/>
+      <path d="M 250 491 V 449 A 22 22 0 0 1 294 449 V 489"/>
+      <path d="M 320 489 V 447 A 22 22 0 0 1 364 447 V 489"/>
+      <path d="M 390 490 V 448 A 22 22 0 0 1 434 448 V 492"/>
+      <!-- Tier 2 arches -->
+      <path d="M 110 578 V 536 A 22 22 0 0 1 154 536 V 574"/>
+      <path d="M 180 572 V 529 A 22 22 0 0 1 224 529 V 569"/>
+      <path d="M 250 568 V 525 A 22 22 0 0 1 294 525 V 566"/>
+      <path d="M 320 566 V 523 A 22 22 0 0 1 364 523 V 566"/>
+      <path d="M 390 567 V 524 A 22 22 0 0 1 434 524 V 569"/>
+      <!-- Tier 1 ground arches -->
+      <path d="M 110 660 V 612 A 22 22 0 0 1 154 612 V 660"/>
+      <path d="M 180 660 V 608 A 22 22 0 0 1 224 608 V 660"/>
+      <path d="M 250 660 V 605 A 22 22 0 0 1 294 605 V 660"/>
+      <path d="M 320 660 V 604 A 22 22 0 0 1 364 604 V 660"/>
+      <path d="M 390 660 V 605 A 22 22 0 0 1 434 605 V 660"/>
+      <!-- Attic pilasters -->
+      <path d="M 96 428 V 382 M 166 421 V 376 M 236 416 V 372 M 306 414 V 370 M 376 415 V 371 M 446 418 V 374" stroke-width="0.8"/>
+      <path d="M 80 384 Q 290 356 490 374" stroke-width="0.9"/>
+    </g>
+
+    <!-- Distant Trajan's Column silhouette (far right) -->
+    <g opacity="0.48" stroke-width="0.95">
+      <rect x="1032" y="618" width="56" height="42"/>
+      <rect x="1040" y="596" width="40" height="22"/>
+      <rect x="1048" y="294" width="24" height="302"/>
+      <!-- Spiral relief bands -->
+      <path d="M 1048 326 L 1072 316 M 1048 358 L 1072 348 M 1048 390 L 1072 380 M 1048 422 L 1072 412 M 1048 454 L 1072 444 M 1048 486 L 1072 476 M 1048 518 L 1072 508 M 1048 550 L 1072 540 M 1048 582 L 1072 572" stroke-width="0.7" opacity="0.7"/>
+      <!-- Capital & imperial finial -->
+      <path d="M 1040 294 L 1080 294 L 1074 282 L 1046 282 Z"/>
+      <circle cx="1060" cy="264" r="6"/>
+      <path d="M 1060 282 V 270"/>
+    </g>
+
+    <!-- Focal Monument: The Pantheon of Hadrian (Trajan–Hadrian–Marcus Aurelius Golden Age) -->
+    <g stroke-width="1.35">
+      <!-- Great hemispherical coffered dome -->
+      <path d="M 526 356 A 214 198 0 0 1 954 356"/>
+      <path d="M 548 356 A 192 178 0 0 1 932 356" stroke-width="0.85" opacity="0.7"/>
+      <!-- Stepped exterior rings (7 classic Pantheon compression steps) -->
+      <path d="M 542 320 Q 740 282 938 320" stroke-width="0.8" opacity="0.65"/>
+      <path d="M 566 284 Q 740 248 914 284" stroke-width="0.8" opacity="0.65"/>
+      <path d="M 600 248 Q 740 218 880 248" stroke-width="0.8" opacity="0.65"/>
+      <path d="M 642 214 Q 740 192 838 214" stroke-width="0.8" opacity="0.65"/>
+      <!-- Radial dome coffer ribs -->
+      <path d="M 740 166 V 280" stroke-width="0.85" opacity="0.6"/>
+      <path d="M 718 168 Q 660 236 628 318" stroke-width="0.8" opacity="0.55"/>
+      <path d="M 762 168 Q 820 236 852 318" stroke-width="0.8" opacity="0.55"/>
+      <path d="M 700 174 Q 612 246 566 340" stroke-width="0.8" opacity="0.45"/>
+      <path d="M 780 174 Q 868 246 914 340" stroke-width="0.8" opacity="0.45"/>
+      <!-- Oculus crown -->
+      <ellipse cx="740" cy="166" rx="34" ry="8" stroke-width="1.4"/>
+      <ellipse cx="740" cy="166" rx="22" ry="4.5" stroke-width="0.8" opacity="0.7"/>
+
+      <!-- Drum walls behind portico -->
+      <path d="M 508 356 H 972"/>
+      <path d="M 514 356 V 660 M 966 356 V 660" stroke-width="1.05" opacity="0.7"/>
+      <path d="M 514 446 H 544 M 936 446 H 966" stroke-width="0.9" opacity="0.6"/>
+      <path d="M 514 554 H 544 M 936 554 H 966" stroke-width="0.9" opacity="0.6"/>
+
+      <!-- Classical triangular Pediment -->
+      <polygon points="532,390 740,290 948,390" stroke-width="1.6"/>
+      <polygon points="562,382 740,304 918,382" stroke-width="0.95" opacity="0.8"/>
+      <!-- Subtle imperial laurel emblem inside pediment tympanum -->
+      <circle cx="740" cy="350" r="18" stroke-width="1.05" opacity="0.85"/>
+      <circle cx="740" cy="350" r="11" stroke-width="0.7" opacity="0.6"/>
+      <path d="M 712 356 Q 722 338 732 336 M 768 356 Q 758 338 748 336" stroke-width="0.85" opacity="0.75"/>
+
+      <!-- Entablature & Frieze -->
+      <rect x="540" y="390" width="400" height="24" stroke-width="1.25"/>
+      <line x1="540" y1="402" x2="940" y2="402" stroke-width="0.75" opacity="0.6"/>
+      <rect x="536" y="414" width="408" height="10" stroke-width="1.15"/>
+
+      <!-- Eight Corinthian Columns -->
+      <g stroke-width="1.15">
+        <!-- Column 1 -->
+        <rect x="556" y="424" width="22" height="10"/><rect x="560" y="434" width="14" height="202"/><line x1="567" y1="436" x2="567" y2="634" stroke-width="0.6" opacity="0.55"/><rect x="556" y="636" width="22" height="8"/>
+        <!-- Column 2 -->
+        <rect x="606" y="424" width="22" height="10"/><rect x="610" y="434" width="14" height="202"/><line x1="617" y1="436" x2="617" y2="634" stroke-width="0.6" opacity="0.55"/><rect x="606" y="636" width="22" height="8"/>
+        <!-- Column 3 -->
+        <rect x="656" y="424" width="22" height="10"/><rect x="660" y="434" width="14" height="202"/><line x1="667" y1="436" x2="667" y2="634" stroke-width="0.6" opacity="0.55"/><rect x="656" y="636" width="22" height="8"/>
+        <!-- Column 4 -->
+        <rect x="706" y="424" width="22" height="10"/><rect x="710" y="434" width="14" height="202"/><line x1="717" y1="436" x2="717" y2="634" stroke-width="0.6" opacity="0.55"/><rect x="706" y="636" width="22" height="8"/>
+        <!-- Column 5 -->
+        <rect x="752" y="424" width="22" height="10"/><rect x="756" y="434" width="14" height="202"/><line x1="763" y1="436" x2="763" y2="634" stroke-width="0.6" opacity="0.55"/><rect x="752" y="636" width="22" height="8"/>
+        <!-- Column 6 -->
+        <rect x="802" y="424" width="22" height="10"/><rect x="806" y="434" width="14" height="202"/><line x1="813" y1="436" x2="813" y2="634" stroke-width="0.6" opacity="0.55"/><rect x="802" y="636" width="22" height="8"/>
+        <!-- Column 7 -->
+        <rect x="852" y="424" width="22" height="10"/><rect x="856" y="434" width="14" height="202"/><line x1="863" y1="436" x2="863" y2="634" stroke-width="0.6" opacity="0.55"/><rect x="852" y="636" width="22" height="8"/>
+        <!-- Column 8 -->
+        <rect x="902" y="424" width="22" height="10"/><rect x="906" y="434" width="14" height="202"/><line x1="913" y1="436" x2="913" y2="634" stroke-width="0.6" opacity="0.55"/><rect x="902" y="636" width="22" height="8"/>
+      </g>
+
+      <!-- Recessed bronze portal arch in the center -->
+      <path d="M 728 644 V 544 A 12 12 0 0 1 752 544 V 644" stroke-width="0.9" opacity="0.55"/>
+
+      <!-- Stepped Stylobate & Forum Horizon -->
+      <line x1="524" y1="644" x2="956" y2="644" stroke-width="1.25"/>
+      <line x1="510" y1="652" x2="970" y2="652" stroke-width="1.15"/>
+      <line x1="40" y1="660" x2="1160" y2="660" stroke-width="1.1" opacity="0.75"/>
+    </g>
+  </g>
+</svg>

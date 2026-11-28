@@ -16,6 +16,10 @@
   from { transform: translateX(-140%) skewX(-22deg); }
   to { transform: translateX(240%) skewX(-22deg); }
 }
+@keyframes pax-monument-breathe {
+  0%, 100% { opacity: .075; transform: translate3d(0, 0, 0) scale(1); }
+  50% { opacity: .115; transform: translate3d(0, -4px, 0) scale(1.012); }
+}
 
 :root[data-theme="pax-romana"] {
   color-scheme:dark; --ui-font:"IBM Plex Sans","Noto Sans",sans-serif;
@@ -48,12 +52,20 @@ html[data-theme="pax-romana"] body::before {
   animation:pax-aura 28s ease-in-out infinite alternate;
   will-change:transform,opacity;
 }
-/* Subtle architectural marble-vein & Roman colonnade shimmer */
+/* Whisper-subtle Pantheon, Colosseum & Trajan's Column golden filigree watermark behind frosted glass */
 html[data-theme="pax-romana"] body::after {
   content:""; position:fixed; inset:0; z-index:0; pointer-events:none;
-  background:
+  background-image:
+    url("/pax-romana-pantheon.svg"),
     repeating-linear-gradient(90deg, rgba(224,180,88,.025) 0 1px, transparent 1px 96px),
     linear-gradient(180deg, rgba(246,218,150,.05) 0%, transparent 18%, transparent 86%, rgba(154,42,66,.06) 100%);
+  background-position: right 3% bottom -1%, center, center;
+  background-size: min(76vw, 980px) auto, auto, auto;
+  background-repeat: no-repeat, repeat, no-repeat;
+  opacity:.09;
+  mix-blend-mode:screen;
+  animation:pax-monument-breathe 24s ease-in-out infinite;
+  will-change:transform,opacity;
 }
 html[data-theme="pax-romana"] #app, html[data-theme="pax-romana"] #window-titlebar { position:relative; z-index:1; }
 
@@ -205,6 +217,7 @@ html[data-theme="pax-romana"] ::selection {background:#6e2438;color:#fdf4e3;}
 
 @media (prefers-reduced-motion: reduce) {
   html[data-theme="pax-romana"] body::before,
+  html[data-theme="pax-romana"] body::after,
   html[data-theme="pax-romana"] :is(.panel,.document-bar),
   html[data-theme="pax-romana"] .local-badge .dot,
   html[data-theme="pax-romana"] .primary:not(:disabled):hover::after { animation:none !important; }
