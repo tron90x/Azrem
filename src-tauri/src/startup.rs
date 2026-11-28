@@ -41,6 +41,9 @@ pub(super) fn environment(software_rendering: bool, diagnostics: bool) {
     #[cfg(target_os = "linux")]
     if software_rendering {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+        if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
+        }
     }
     if diagnostics {
         eprintln!(
@@ -60,7 +63,15 @@ pub(super) fn environment(software_rendering: bool, diagnostics: bool) {
                 Err(_) => "unset",
                 _ => "other",
             };
-            eprintln!("[azrem startup] session={} gdk-backend={} wayland-display-present={} x-display-present={} dmabuf-disabled={}",setting("XDG_SESSION_TYPE"),setting("GDK_BACKEND"),std::env::var_os("WAYLAND_DISPLAY").is_some(),std::env::var_os("DISPLAY").is_some(),setting("WEBKIT_DISABLE_DMABUF_RENDERER"));
+            eprintln!(
+                "[azrem startup] session={} gdk-backend={} wayland-display-present={} x-display-present={} flatpak={} dmabuf-disabled={}",
+                setting("XDG_SESSION_TYPE"),
+                setting("GDK_BACKEND"),
+                std::env::var_os("WAYLAND_DISPLAY").is_some(),
+                std::env::var_os("DISPLAY").is_some(),
+                std::env::var_os("FLATPAK_ID").is_some(),
+                setting("WEBKIT_DISABLE_DMABUF_RENDERER")
+            );
             // These parameterless WebKit runtime version queries need no GTK instance.
             let (major, minor, micro) = unsafe {
                 (

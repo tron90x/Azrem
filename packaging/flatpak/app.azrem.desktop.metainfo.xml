@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>app.azrem.desktop</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Azrem</name>
+  <summary>OpenPGP and post-quantum encryption workspace</summary>
+  <summary xml:lang="fr">Espace de chiffrement OpenPGP et post-quantique</summary>
+  <summary xml:lang="kab">Tallunt n uwgelhen OpenPGP d deffir n kwantum</summary>
+
+  <description>
+    <p>
+      Azrem is an independent Linux desktop application for OpenPGP and post-quantum
+      cryptography, featuring a trilingual interface (French, English, Kabyle) and
+      both a streamlined Simple view and a full Advanced view.
+    </p>
+    <p>Key capabilities include:</p>
+    <ul>
+      <li>OpenPGP encryption, decryption, multi-signer signatures, and streaming file batches via GnuPG and rPGP (RFC 9980).</li>
+      <li>Independent Post-Quantum space (PQ v2) with ML-KEM-1024 / ML-DSA-87, multi-recipient messages, and streaming file encryption.</li>
+      <li>Keyserver exchange over HKP/HKPS, Web Key Directory (WKD), and Verifying Keyserver (VKS) email verification.</li>
+      <li>Offline QR code and visual fingerprint verification, Web of Trust graph, and OpenPGP SmartCard support (YubiKey / Nitrokey).</li>
+      <li>Six complete offline themes including Djurdjura twilight, Nord, Fluent, Material, and WCAG AAA High Contrast.</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">app.azrem.desktop.desktop</launchable>
+  <url type="homepage">https://github.com/tron90x/Azrem</url>
+  <url type="bugtracker">https://github.com/tron90x/Azrem/issues</url>
+  <url type="vcs-browser">https://github.com/tron90x/Azrem</url>
+
+  <developer id="io.github.tron90x">
+    <name>Antala</name>
+  </developer>
+
+  <categories>
+    <category>Utility</category>
+    <category>Security</category>
+  </categories>
+
+  <keywords>
+    <keyword>OpenPGP</keyword>
+    <keyword>GnuPG</keyword>
+    <keyword>PGP</keyword>
+    <keyword>encryption</keyword>
+    <keyword>post-quantum</keyword>
+    <keyword>smartcard</keyword>
+  </keywords>
+
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+
+  <requires>
+    <display_length compare="ge">720</display_length>
+  </requires>
+
+  <content_rating type="oars-1.1" />
+
+  <releases>
+    <release version="0.23.0" date="2026-11-28">
+      <description>
+        <p>Major feature release adding Simple/Advanced view modes, WKD and VKS keyserver workflows, offline QR code and visual fingerprint verification, OpenPGP SmartCard support, PQ v2 multi-recipient and streaming encryption, multi-signer OpenPGP, Web of Trust visualization, rich editor and attachment support in browser extensions, native Wayland/Flatpak packaging, and the Djurdjura twilight theme.</p>
+      </description>
+    </release>
+    <release version="0.22.2" date="2026-11-01">
+      <description>
+        <p>Linux WebKit rendering fix for Fedora Silverblue and startup diagnostics.</p>
+      </description>
+    </release>
+  </releases>
+</component>

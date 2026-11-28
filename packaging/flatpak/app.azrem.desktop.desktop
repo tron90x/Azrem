@@ -1,0 +1,25 @@
+[Desktop Entry]
+Type=Application
+Name=Azrem
+GenericName=Encryption tool
+GenericName[fr]=Outil de chiffrement
+GenericName[kab]=Allal n uwgelhen
+Comment=OpenPGP and post-quantum encryption
+Comment[fr]=Chiffrement OpenPGP et post-quantique
+Comment[kab]=Awgelhen OpenPGP d deffir n kwantum
+Exec=azrem
+Icon=app.azrem.desktop
+Terminal=false
+Categories=Utility;Security;
+Keywords=encryption;OpenPGP;GnuPG;post-quantum;privacy;keys;
+Keywords[fr]=chiffrement;OpenPGP;GnuPG;post-quantique;confidentialité;clés;
+Keywords[kab]=awgelhen;OpenPGP;GnuPG;tabaḍnit;tisura;
+StartupNotify=true
+StartupWMClass=app.azrem.desktop
+Actions=SoftwareRendering;
+
+[Desktop Action SoftwareRendering]
+Name=Graphics compatibility mode
+Name[fr]=Mode de compatibilité graphique
+Name[kab]=Askar n umṣada n uskan
+Exec=azrem --software-rendering

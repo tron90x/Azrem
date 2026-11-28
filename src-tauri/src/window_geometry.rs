@@ -25,6 +25,8 @@ pub(super) fn media_environment() -> std::io::Result<tempfile::TempDir> {
         roots.push(std::path::PathBuf::from(appdir).join("usr/lib/azrem-media"));
     }
     roots.extend([
+        std::path::PathBuf::from("/app/lib/azrem-media"),
+        std::path::PathBuf::from("/app/lib/gstreamer-1.0"),
         std::path::PathBuf::from(format!(
             "/usr/lib/{}-linux-gnu/gstreamer-1.0",
             std::env::consts::ARCH
@@ -81,7 +83,7 @@ pub(super) fn open(
             eprintln!("[azrem startup] page-load={:?}", event.event());
         });
     }
-    if let Some(monitor) = app.primary_monitor()? {
+    if let Ok(Some(monitor)) = app.primary_monitor() {
         let area = monitor.work_area();
         let scale = monitor.scale_factor();
         let (width, height, min_width, min_height) = dimensions(
@@ -94,9 +96,8 @@ pub(super) fn open(
             .min_inner_size(min_width, min_height);
     }
     let window = builder.build()?;
-    // Center the realized outer frame, not just the HTML client area: GTK's
-    // title bar and shadows otherwise shift the client below the work area.
-    window.center()?;
+    // Center on compositors that allow programmatic placement; Wayland may ignore or refuse it.
+    let _ = window.center();
     #[cfg(target_os = "linux")]
     window.with_webview(move |platform| {
         use webkit2gtk::{SettingsExt, WebViewExt};

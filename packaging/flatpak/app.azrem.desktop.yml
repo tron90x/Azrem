@@ -1,0 +1,47 @@
+app-id: app.azrem.desktop
+runtime: org.gnome.Platform
+runtime-version: '47'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+  - org.freedesktop.Sdk.Extension.node22
+command: azrem
+separate-locales: false
+
+finish-args:
+  # Native Wayland first, with clean X11 fallback
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  # Network is only used on explicit HKP/HKPS/WKD/VKS keyserver actions
+  - --share=network
+  # XDG portals for native file open/save dialogs
+  - --talk-name=org.freedesktop.portal.Desktop
+  # Optional read-only access to pcscd for OpenPGP SmartCards (YubiKey / Nitrokey)
+  - --filesystem=xdg-run/pcscd:ro
+  - --env=RUST_BACKTRACE=1
+
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/node22/bin
+  env:
+    CARGO_HOME: /run/build/azrem/cargo
+    npm_config_offline: 'true'
+
+modules:
+  - name: azrem
+    buildsystem: simple
+    build-commands:
+      - npm run build
+      - cargo build --release --manifest-path src-tauri/Cargo.toml --features custom-protocol --offline
+      - cargo build --release --manifest-path crates/azrem-browser-bridge/Cargo.toml --offline
+      - install -Dm755 target/release/azrem /app/bin/azrem
+      - install -Dm755 target/release/azrem-native-host /app/bin/azrem-native-host
+      - install -Dm644 packaging/flatpak/app.azrem.desktop.desktop /app/share/applications/app.azrem.desktop.desktop
+      - install -Dm644 packaging/flatpak/app.azrem.desktop.metainfo.xml /app/share/metainfo/app.azrem.desktop.metainfo.xml
+      - install -Dm644 public/azrem.svg /app/share/icons/hicolor/scalable/apps/app.azrem.desktop.svg
+      - install -Dm644 src-tauri/icons/128x128.png /app/share/icons/hicolor/128x128/apps/app.azrem.desktop.png
+      - install -Dm644 LICENSE.md /app/share/licenses/app.azrem.desktop/LICENSE.md
+    sources:
+      - type: dir
+        path: ../..
