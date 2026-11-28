@@ -55,7 +55,7 @@ export function shamirHtml(state: ShamirState, m: Messages, enabled: boolean): s
         <button type="submit" class="secondary" ${disabled}>${m.ssssCombineBtn}</button>
       </form>
     </div>
-    ${split ? `<div id="shamir-shares-output" class="metadata-cards">${split.shares.map((share, idx) => `<article class="metadata-card"><strong>${m.ssssShareLabel} ${idx + 1}/${split.total} (${m.ssssThreshold}: ${split.threshold})${split.label ? ` · ${escape(split.label)}` : ""}</strong><textarea class="mono compact" rows="3" readonly>${escape(share)}</textarea><button type="button" class="quiet shamir-copy-share" data-share-index="${idx}" ${disabled}>${m.ssssCopyShare}</button></article>`).join("")}</div>` : ""}
+    ${split ? `<div id="shamir-shares-output" class="metadata-cards">${split.shares.map((share, idx) => `<article class="metadata-card"><strong>${m.ssssShareLabel} ${idx + 1}/${split.total} (${m.ssssThreshold}: ${split.threshold})${split.label ? ` · ${escape(split.label)}` : ""}</strong><textarea class="mono compact" rows="3" readonly>${escape(share)}</textarea><div class="actions"><button type="button" class="quiet shamir-copy-share" data-share-index="${idx}" ${disabled}>${m.ssssCopyShare}</button><button type="button" class="quiet shamir-paperkey-share" data-share-index="${idx}" ${disabled}>${m.paperkeyBtn}</button></div></article>`).join("")}</div>` : ""}
     ${combined ? `<div id="shamir-combine-output" class="notice"><p><strong>✓ ${m.ssssRecovered}</strong>${combined.label ? ` · ${escape(combined.label)}` : ""} (${m.ssssUsedShares}: ${combined.used_indices.join(", ")})</p><textarea id="shamir-recovered-secret" class="mono result" rows="4" readonly>${escape(combined.secret)}</textarea></div>` : ""}
   </section>`;
 }

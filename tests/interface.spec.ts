@@ -1182,6 +1182,13 @@ test("Shamir secret sharing splits into shares, reconstructs secret and escapes 
   await page.locator("#shamir-split-form button").click();
   await expect(page.locator("#shamir-shares-output .metadata-card")).toHaveCount(3);
   await expect(page.locator("#shamir-shares-output script")).toHaveCount(0);
+  await page.locator(".shamir-paperkey-share").first().click();
+  await expect(page.locator("#paperkey-preview")).toBeVisible();
+  await expect(page.locator("#paperkey-preview svg.fingerprint-qr")).toHaveCount(1);
+  await expect(page.locator("#paperkey-preview .paperkey-lines")).toContainText("001 |");
+  await expect(page.locator("#paperkey-preview script")).toHaveCount(0);
+  await page.locator("#paperkey-close").click();
+  await expect(page.locator("#paperkey-preview")).toHaveCount(0);
   await page.locator("#shamir-shares-input").fill('{"index":1}\n{"index":2}');
   await page.locator("#shamir-combine-form button").click();
   await expect(page.locator("#shamir-recovered-secret")).toHaveValue("my-recovered-master-key");

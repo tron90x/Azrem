@@ -19,6 +19,12 @@ export const shamirFr = {
   ssssNeedSecret: "Saisissez un secret non vide à découper.",
   ssssNeedShares: "Collez au moins 2 parts Shamir (une par ligne).",
   ssssDone: "Opération Shamir terminée",
+  paperkeyTitle: "Sauvegarde papier (Paperkey)",
+  paperkeyBtn: "Fiche papier (Paperkey)",
+  paperkeyWarning: "Conservez cette fiche imprimée en lieu sûr hors ligne. Ne la photographiez pas et ne la synchronisez pas sur le cloud.",
+  paperkeyLines: "lignes avec somme CRC-16",
+  paperkeyDownload: "Télécharger la fiche imprimable (.html)",
+  paperkeyNeedOutput: "Exportez d’abord une clé ou une sauvegarde pour générer sa fiche papier.",
 };
 
 export type ShamirMessages = { [K in keyof typeof shamirFr]: string };
@@ -44,6 +50,12 @@ export const shamirEn: ShamirMessages = {
   ssssNeedSecret: "Enter a non-empty secret to split.",
   ssssNeedShares: "Paste at least 2 Shamir shares (one per line).",
   ssssDone: "Shamir operation completed",
+  paperkeyTitle: "Paper backup (Paperkey)",
+  paperkeyBtn: "Paper sheet (Paperkey)",
+  paperkeyWarning: "Store this printed sheet safely offline. Do not photograph it or upload it to cloud storage.",
+  paperkeyLines: "lines with CRC-16 checksums",
+  paperkeyDownload: "Download printable sheet (.html)",
+  paperkeyNeedOutput: "Export a key or backup first to generate its paper sheet.",
 };
 
 export const shamirKab: ShamirMessages = {
@@ -67,4 +79,10 @@ export const shamirKab: ShamirMessages = {
   ssssNeedSecret: "Sekcem tuffirt ur nelli ara d tilemt.",
   ssssNeedShares: "Senteḍ xerṣum 2 n yiḥricen Shamir (yiwen i yal izirig).",
   ssssDone: "Tamhelt Shamir tfuk",
+  paperkeyTitle: "Asekles deg lkaɣeḍ (Paperkey)",
+  paperkeyBtn: "Tiferkit n lkaɣeḍ (Paperkey)",
+  paperkeyWarning: "Ḥrez tiferkit-a deg umkan n laman war aẓeṭṭa. Ur tt-ṭṭaf ara s tugna, ur tt-ttazen ara ɣer usigna.",
+  paperkeyLines: "izirigen s CRC-16",
+  paperkeyDownload: "Sader tiferkit i usiggez (.html)",
+  paperkeyNeedOutput: "Sifeḍ tasarut neɣ asekles uqbel i usnulfu n tferkit n lkaɣeḍ.",
 };
