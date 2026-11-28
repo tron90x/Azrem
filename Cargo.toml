@@ -1,6 +1,6 @@
 [workspace]
-members = ["crates/azrem-core", "crates/azrem-browser-bridge", "src-tauri"]
-default-members = ["crates/azrem-core"]
+members = ["crates/azrem-core", "crates/azrem-browser-bridge", "crates/azrem-cli", "src-tauri"]
+default-members = ["crates/azrem-core", "crates/azrem-cli"]
 resolver = "2"
 
 [profile.dev.package.argon2]

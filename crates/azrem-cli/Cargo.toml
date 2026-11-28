@@ -1,0 +1,19 @@
+[package]
+name = "azrem-cli"
+version = "0.23.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Command-line interface and Git signing integration for Azrem"
+
+[[bin]]
+name = "azrem-cli"
+path = "src/main.rs"
+
+[dependencies]
+azrem-core = { path = "../azrem-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zeroize = "1"
+
+[dev-dependencies]
+tempfile = "3"

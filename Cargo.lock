@@ -175,6 +175,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "azrem-cli"
+version = "0.23.0"
+dependencies = [
+ "azrem-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "zeroize",
+]
+
+[[package]]
 name = "azrem-core"
 version = "0.23.0"
 dependencies = [
