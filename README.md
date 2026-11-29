@@ -2,6 +2,28 @@
 
 Application de bureau Linux indépendante, inspirée des usages de **GpgFrontend**, avec deux espaces cryptographiques et une interface **français / anglais / kabyle (latin, `kab`)**.
 
+## Version 1.0.0 — Release majeure
+
+Azrem **1.0.0** marque l’aboutissement de la suite cryptographique complète (100 % locale, sans télémétrie, en français, anglais et kabyle) :
+
+- **Interface adaptative (Vue simple / Vue avancée)** : démarrage en **Vue simple** épurée par défaut pour les usages quotidiens, bascule vers la **Vue avancée** mémorisée entre les sessions, et **Assistant de démarrage (Onboarding Wizard)** en 4 étapes animées et 3 langues.
+- **Cryptographie Post-Quantique diversifiée (5 profils NIST)** :
+  - `ML-KEM-1024 + ML-DSA-87` *(par défaut — réseaux, NIST 5)* et `ML-KEM-768 + ML-DSA-65` *(NIST 3)*
+  - **Hybride ANSSI/BSI** : `X25519+ML-KEM-1024` + `Ed25519+ML-DSA-87` *(NIST 5)*
+  - **Archivage FIPS 205 (hachage pur)** : `X25519+ML-KEM-1024` + `SLH-DSA-SHA2-256f` *(NIST 5)*
+  - **100 % sans réseaux (codes correcteurs + hachage pur)** : `X25519+HQC-256` + `SLH-DSA-SHA2-256f` *(NIST 5)*
+  - Support complet PQ v2 **multi-destinataires** (mixtes) et **chiffrement de fichiers en flux (`AZPQ2`)**.
+- **Mode CLI (`azrem-cli`) & intégration Git** : signature et vérification automatiques de commits et tags Git (`azrem-cli git setup`), automatisation de scripts PQ v2 (`--stream`, `--json`) et OpenPGP isolé. Voir le [tutoriel CLI & Git](docs/CLI-GIT-TUTORIAL.md).
+- **Synchronisation chiffrée multi-appareils** : synchronisation de bout en bout (`Argon2id + XChaCha20-Poly1305`) via **dossier synchronisé** (Syncthing, Nextcloud, USB, NAS) ou **serveur WebDAV HTTPS**, avec détection de conflits et inspection préalable avant restauration.
+- **Sauvegardes résilientes hors ligne** :
+  - **Partage de secret de Shamir (SSSS)** authentifié sur `GF(256)` + `XChaCha20-Poly1305` ;
+  - **Fiche papier imprimable (Paperkey)** avec QR codes découpés et sommes de contrôle `CRC-16`.
+- **Cartes à puce OpenPGP avancées** : détection et bascule multi-cartes, génération de clés directement sur carte, et configuration des **Touch Policies (UIF)** YubiKey.
+- **7 thèmes complets hors ligne**, dont **Djurdjura — crépuscule** (`Ǧerǧer — tameddit`) et le nouveau thème **Pax Romana — siècle d’or** (`Pax Romana — tasut n wureɣ`, verre porphyre dépoli, or d’Aureus et filigrane architectural Panthéon / Colisée / Colonne Trajane).
+- **Distribution Linux complète** : paquets `.rpm`, `.deb`, `AppImage`, **Flatpak (Flathub)** et support natif **Wayland**.
+
+---
+
 **Version 0.23.0** : ajout de la **recherche WKD (Web Key Directory)** et de l'**API VKS dédiée** (`/vks/v1/upload` et `request-verify`), de la **vérification par QR Code (`OPENPGP4FPR:`) et empreinte visuelle** (blocs, Randomart et comparaison instantanée), du **support des cartes à puce OpenPGP (YubiKey / Nitrokey)**, de l'**Espace PQ v2** (multi-destinataires 1–64 et chiffrement de fichiers en flux `AZPQ2` rétrocompatible v1), des **signatures multi-signataires OpenPGP**, de la **visualisation graphique de la chaîne de confiance (Web of Trust)**, de la prise en charge des **éditeurs riches (WYSIWYG / iframes same-origin / Shadow DOM)** et des **pièces jointes** dans les extensions navigateur, ainsi que du 6e thème **Djurdjura — crépuscule** (`Ǧerǧer — tameddit`, verre dépoli & animations).
 
 **Rendu Linux 0.22.2** : la restriction globale `HardwareAccelerationPolicy::Never`, héritée du contournement Mint/Intel i965, est retirée du lancement normal. WebKit conserve sa politique native ; le filtre de codecs GStreamer reste actif et le mode logiciel est disponible explicitement. Les deux modes passent les contrôles natifs Mint/X11 avec vérification des pixels affichés. **L’utilisateur confirme que ce correctif résout l’écran noir sur son poste Fedora Silverblue.** [Correction, comparaison et paquet 0.22.2](docs/RENDERING-0.22.2.md). L’écran de secours et les étapes de démarrage du [diagnostic 0.22.1](docs/STARTUP-0.22.1.md) sont également présents.
