@@ -84,7 +84,7 @@ impl Default for Preferences {
             armor: true,
             signature_mode: "detached".into(),
             openpgp_profile: "rsa4096".into(),
-            pq_profile: "mlkem1024_mldsa87".into(),
+            pq_profile: "x25519_frodokem1344_slhdsa_sha2_256f".into(),
             keyserver: "https://keys.openpgp.org".into(),
             autosave: true,
             restore_session: true,

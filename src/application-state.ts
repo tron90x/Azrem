@@ -3,7 +3,7 @@ import { escapeHtml as escape } from "./key-list";
 import type { EditorDocument } from "./documents";
 import type { GenerationProfile } from "./keys";
 export type Preferences={language:"fr"|"en"|"kab";default_mode:"openpgp"|"pq";default_engine:"gnupg"|"rpgp";armor:boolean;signature_mode:"detached"|"embedded"|"clear";openpgp_profile:string;pq_profile:string;keyserver:string;autosave:boolean;restore_session:boolean;auto_lock_minutes:number;editor_font_size:number};
-export const defaultPreferences=():Preferences=>({language:"fr",default_mode:"openpgp",default_engine:"gnupg",armor:true,signature_mode:"detached",openpgp_profile:"rsa4096",pq_profile:"mlkem1024_mldsa87",keyserver:"https://keys.openpgp.org",autosave:true,restore_session:true,auto_lock_minutes:15,editor_font_size:13});
+export const defaultPreferences=():Preferences=>({language:"fr",default_mode:"openpgp",default_engine:"gnupg",armor:true,signature_mode:"detached",openpgp_profile:"rsa4096",pq_profile:"x25519_frodokem1344_slhdsa_sha2_256f",keyserver:"https://keys.openpgp.org",autosave:true,restore_session:true,auto_lock_minutes:15,editor_font_size:13});
 export type ApplicationStatus={configured:boolean;locked:boolean;revision:number;preferences:Preferences;has_session:boolean;entries:{id:string;name:string;kind:"note"|"file";bytes:number}[]};
 export type VaultEditor={id:string|null;name:string;kind:"note"|"file";content:string};
 export const newVaultEditor=():VaultEditor=>({id:null,name:"",kind:"note",content:""});

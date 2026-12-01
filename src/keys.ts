@@ -16,10 +16,11 @@ export const previewProfiles: Record<"openpgp" | "pq", GenerationProfile[]> = {
     ...[["nistp256", 256], ["nistp384", 384], ["nistp521", 521], ["brainpoolP256r1", 256], ["brainpoolP384r1", 384], ["brainpoolP512r1", 512], ["secp256k1", 256]].map(([id, bits]) => ({ id: String(id), default: false, parameters: [classic("sign", String(id), Number(bits)), classic("encrypt", String(id), Number(bits))] })),
   ],
   pq: [
-    { id: "mlkem1024_mldsa87", default: true, parameters: [pq("sign", "ML-DSA-87", 2592, 5), pq("encrypt", "ML-KEM-1024", 1568, 5)] },
+    { id: "x25519_frodokem1344_slhdsa_sha2_256f", default: true, parameters: [pq("sign", "SLH-DSA-SHA2-256f", 64, 5), pq("encrypt", "X25519+FrodoKEM-1344-SHAKE", 21552, 5)] },
+    { id: "x25519_hqc256_slhdsa_sha2_256f", default: false, parameters: [pq("sign", "SLH-DSA-SHA2-256f", 64, 5), pq("encrypt", "X25519+HQC-256", 7277, 5)] },
     { id: "x25519_mlkem1024_ed25519_mldsa87", default: false, parameters: [pq("sign", "Ed25519+ML-DSA-87", 2624, 5), pq("encrypt", "X25519+ML-KEM-1024", 1600, 5)] },
     { id: "x25519_mlkem1024_slhdsa_sha2_256f", default: false, parameters: [pq("sign", "SLH-DSA-SHA2-256f", 64, 5), pq("encrypt", "X25519+ML-KEM-1024", 1600, 5)] },
-    { id: "x25519_hqc256_slhdsa_sha2_256f", default: false, parameters: [pq("sign", "SLH-DSA-SHA2-256f", 64, 5), pq("encrypt", "X25519+HQC-256", 7277, 5)] },
+    { id: "mlkem1024_mldsa87", default: false, parameters: [pq("sign", "ML-DSA-87", 2592, 5), pq("encrypt", "ML-KEM-1024", 1568, 5)] },
     { id: "mlkem768_mldsa65", default: false, parameters: [pq("sign", "ML-DSA-65", 1952, 3), pq("encrypt", "ML-KEM-768", 1184, 3)] },
   ],
 };

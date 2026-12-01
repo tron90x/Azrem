@@ -149,7 +149,7 @@ let fileJobError = "";
 let recoveredFileJob = false;
 let verification: VerificationReport | null = null;
 let pgpOptionsOpen = false;
-const generationProfile: Record<Mode, string> = { openpgp: "rsa4096", pq: "mlkem1024_mldsa87" };
+const generationProfile: Record<Mode, string> = { openpgp: "rsa4096", pq: "x25519_frodokem1344_slhdsa_sha2_256f" };
 let status: { key: "ready" | "done" | "valid" | "saved" | "error" | "unverified"; detail: string } = { key: "ready", detail: "" };
 
 const escape = (value: string) => value.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);

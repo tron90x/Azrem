@@ -38,16 +38,17 @@ const STREAM_V2_SUITE: &str = "ML-KEM/HKDF-SHA256/XChaCha20Poly1305-Chunk64K";
 const STREAM_V2_MAGIC: &[u8; 8] = b"AZPQ2\0\0\x02";
 const STREAM_CHUNK_SIZE: usize = 64 * 1024;
 const MAX_V2_RECIPIENTS: usize = 64;
-const MAX_STREAM_HEADER: usize = 256 * 1024;
+const MAX_STREAM_HEADER: usize = 2 * 1024 * 1024;
 
 #[derive(Clone, Copy, Default)]
 pub enum Profile {
     Standard,
-    #[default]
     Maximum,
     HybridMaximum,
     ArchivalSlhDsa,
     CodeBasedHqc,
+    #[default]
+    ConservativeFrodo,
 }
 
 impl Profile {
@@ -58,6 +59,7 @@ impl Profile {
             "x25519_mlkem1024_ed25519_mldsa87" => Ok(Self::HybridMaximum),
             "x25519_mlkem1024_slhdsa_sha2_256f" => Ok(Self::ArchivalSlhDsa),
             "x25519_hqc256_slhdsa_sha2_256f" => Ok(Self::CodeBasedHqc),
+            "x25519_frodokem1344_slhdsa_sha2_256f" => Ok(Self::ConservativeFrodo),
             _ => Err(invalid("unsupported PQ generation profile")),
         }
     }
@@ -69,6 +71,7 @@ impl Profile {
             "X25519+ML-KEM-1024/Ed25519+ML-DSA-87" => Ok(Self::HybridMaximum),
             "X25519+ML-KEM-1024/SLH-DSA-SHA2-256f" => Ok(Self::ArchivalSlhDsa),
             "X25519+HQC-256/SLH-DSA-SHA2-256f" => Ok(Self::CodeBasedHqc),
+            "X25519+FrodoKEM-1344-SHAKE/SLH-DSA-SHA2-256f" => Ok(Self::ConservativeFrodo),
             _ => Err(invalid("unsupported PQ identity suite")),
         }
     }
@@ -80,6 +83,7 @@ impl Profile {
             Self::HybridMaximum => "X25519+ML-KEM-1024/Ed25519+ML-DSA-87",
             Self::ArchivalSlhDsa => "X25519+ML-KEM-1024/SLH-DSA-SHA2-256f",
             Self::CodeBasedHqc => "X25519+HQC-256/SLH-DSA-SHA2-256f",
+            Self::ConservativeFrodo => "X25519+FrodoKEM-1344-SHAKE/SLH-DSA-SHA2-256f",
         }
     }
 
@@ -91,6 +95,7 @@ impl Profile {
                 "X25519+ML-KEM-1024/HKDF-SHA256/XChaCha20Poly1305"
             }
             Self::CodeBasedHqc => "X25519+HQC-256/HKDF-SHA256/XChaCha20Poly1305",
+            Self::ConservativeFrodo => "X25519+FrodoKEM-1344-SHAKE/HKDF-SHA256/XChaCha20Poly1305",
         }
     }
 
@@ -99,7 +104,9 @@ impl Profile {
             Self::Standard => "ML-DSA-65",
             Self::Maximum => "ML-DSA-87",
             Self::HybridMaximum => "Ed25519+ML-DSA-87",
-            Self::ArchivalSlhDsa | Self::CodeBasedHqc => "SLH-DSA-SHA2-256f",
+            Self::ArchivalSlhDsa | Self::CodeBasedHqc | Self::ConservativeFrodo => {
+                "SLH-DSA-SHA2-256f"
+            }
         }
     }
 
@@ -136,6 +143,13 @@ impl Profile {
             Self::CodeBasedHqc => (
                 "X25519+HQC-256",
                 32 + pqcrypto_hqc::hqc256::public_key_bytes(),
+                "SLH-DSA-SHA2-256f",
+                64,
+                5,
+            ),
+            Self::ConservativeFrodo => (
+                "X25519+FrodoKEM-1344-SHAKE",
+                32 + pqcrypto_frodo::frodokem1344shake::public_key_bytes(),
                 "SLH-DSA-SHA2-256f",
                 64,
                 5,
@@ -206,6 +220,18 @@ fn kem_keypair(profile: Profile) -> (Vec<u8>, Zeroizing<Vec<u8>>) {
             sk.extend_from_slice(hqc_sk.as_bytes());
             (pk, sk)
         }
+        Profile::ConservativeFrodo => {
+            let x_sk = X25519Secret::random_from_rng(OsRng);
+            let x_pk = X25519Public::from(&x_sk);
+            let (f_pk, f_sk) = pqcrypto_frodo::frodokem1344shake::keypair();
+            let mut pk = Vec::with_capacity(32 + f_pk.as_bytes().len());
+            pk.extend_from_slice(x_pk.as_bytes());
+            pk.extend_from_slice(f_pk.as_bytes());
+            let mut sk = Zeroizing::new(Vec::with_capacity(32 + f_sk.as_bytes().len()));
+            sk.extend_from_slice(&x_sk.to_bytes());
+            sk.extend_from_slice(f_sk.as_bytes());
+            (pk, sk)
+        }
     }
 }
 
@@ -238,6 +264,17 @@ fn kem_validate_public(profile: Profile, bytes: &[u8]) -> Result<()> {
             pqcrypto_hqc::hqc256::PublicKey::from_bytes(&bytes[32..])
                 .map(|_| ())
                 .map_err(|_| invalid("invalid HQC-256 public key"))
+        }
+        Profile::ConservativeFrodo => {
+            if bytes.len() != 32 + pqcrypto_frodo::frodokem1344shake::public_key_bytes() {
+                return Err(invalid("invalid hybrid FrodoKEM public key length"));
+            }
+            if bytes[..32].iter().all(|&b| b == 0) {
+                return Err(invalid("invalid X25519 public key"));
+            }
+            pqcrypto_frodo::frodokem1344shake::PublicKey::from_bytes(&bytes[32..])
+                .map(|_| ())
+                .map_err(|_| invalid("invalid FrodoKEM-1344 public key"))
         }
     }
 }
@@ -311,6 +348,35 @@ fn kem_encapsulate(profile: Profile, pk_bytes: &[u8]) -> Result<(Zeroizing<Vec<u
             let mut ct = Vec::with_capacity(32 + ct_hqc.as_bytes().len());
             ct.extend_from_slice(eph_pk.as_bytes());
             ct.extend_from_slice(ct_hqc.as_bytes());
+            Ok((Zeroizing::new(combined.to_vec()), ct))
+        }
+        Profile::ConservativeFrodo => {
+            if pk_bytes.len() != 32 + pqcrypto_frodo::frodokem1344shake::public_key_bytes() {
+                return Err(invalid("invalid hybrid FrodoKEM public key"));
+            }
+            let recip_x_bytes: [u8; 32] = pk_bytes[..32]
+                .try_into()
+                .map_err(|_| invalid("invalid X25519 public key"))?;
+            let recip_x = X25519Public::from(recip_x_bytes);
+            let eph_sk = X25519Secret::random_from_rng(OsRng);
+            let eph_pk = X25519Public::from(&eph_sk);
+            let ss_x = Zeroizing::new(eph_sk.diffie_hellman(&recip_x).to_bytes());
+            if ss_x.iter().all(|&b| b == 0) {
+                return Err(Error::Authentication);
+            }
+            let f_pk = pqcrypto_frodo::frodokem1344shake::PublicKey::from_bytes(&pk_bytes[32..])
+                .map_err(|_| invalid("invalid FrodoKEM-1344 public key"))?;
+            let (ss_f, ct_f) = pqcrypto_frodo::frodokem1344shake::encapsulate(&f_pk);
+            let mut hash = Sha256::new();
+            hash.update(b"Azrem-Hybrid-Frodo1344-v1\0");
+            hash.update(ss_f.as_bytes());
+            hash.update(ss_x.as_slice());
+            hash.update(eph_pk.as_bytes());
+            hash.update(&recip_x_bytes);
+            let combined: [u8; 32] = hash.finalize().into();
+            let mut ct = Vec::with_capacity(32 + ct_f.as_bytes().len());
+            ct.extend_from_slice(eph_pk.as_bytes());
+            ct.extend_from_slice(ct_f.as_bytes());
             Ok((Zeroizing::new(combined.to_vec()), ct))
         }
     }
@@ -427,6 +493,44 @@ fn kem_decapsulate(
             let combined: [u8; 32] = hash.finalize().into();
             Ok(Zeroizing::new(combined.to_vec()))
         }
+        Profile::ConservativeFrodo => {
+            if sk_bytes.len() != 32 + pqcrypto_frodo::frodokem1344shake::secret_key_bytes()
+                || ct_bytes.len() != 32 + pqcrypto_frodo::frodokem1344shake::ciphertext_bytes()
+                || pk_bytes.len() != 32 + pqcrypto_frodo::frodokem1344shake::public_key_bytes()
+            {
+                return Err(invalid("invalid hybrid FrodoKEM material"));
+            }
+            let x_sk_bytes: [u8; 32] = sk_bytes[..32]
+                .try_into()
+                .map_err(|_| invalid("invalid X25519 secret key"))?;
+            let eph_pk_bytes: [u8; 32] = ct_bytes[..32]
+                .try_into()
+                .map_err(|_| invalid("invalid X25519 encapsulation"))?;
+            let recip_pk_bytes: [u8; 32] = pk_bytes[..32]
+                .try_into()
+                .map_err(|_| invalid("invalid X25519 public key"))?;
+            let x_sk = X25519Secret::from(x_sk_bytes);
+            let ss_x = Zeroizing::new(
+                x_sk.diffie_hellman(&X25519Public::from(eph_pk_bytes))
+                    .to_bytes(),
+            );
+            if ss_x.iter().all(|&b| b == 0) {
+                return Err(Error::Authentication);
+            }
+            let f_sk = pqcrypto_frodo::frodokem1344shake::SecretKey::from_bytes(&sk_bytes[32..])
+                .map_err(|_| invalid("invalid FrodoKEM-1344 secret key"))?;
+            let f_ct = pqcrypto_frodo::frodokem1344shake::Ciphertext::from_bytes(&ct_bytes[32..])
+                .map_err(|_| invalid("invalid FrodoKEM-1344 encapsulation"))?;
+            let ss_f = pqcrypto_frodo::frodokem1344shake::decapsulate(&f_ct, &f_sk);
+            let mut hash = Sha256::new();
+            hash.update(b"Azrem-Hybrid-Frodo1344-v1\0");
+            hash.update(ss_f.as_bytes());
+            hash.update(ss_x.as_slice());
+            hash.update(&eph_pk_bytes);
+            hash.update(&recip_pk_bytes);
+            let combined: [u8; 32] = hash.finalize().into();
+            Ok(Zeroizing::new(combined.to_vec()))
+        }
     }
 }
 
@@ -454,7 +558,7 @@ fn sign_keypair(profile: Profile) -> (Vec<u8>, Zeroizing<Vec<u8>>) {
             sk.extend_from_slice(pq_sk.as_bytes());
             (pk, sk)
         }
-        Profile::ArchivalSlhDsa | Profile::CodeBasedHqc => {
+        Profile::ArchivalSlhDsa | Profile::CodeBasedHqc | Profile::ConservativeFrodo => {
             let mut rng = OsRng;
             let sk = SlhSigningKey::<Sha2_256f>::new(&mut rng);
             let vk = sk.verifying_key();
@@ -484,9 +588,11 @@ fn sign_validate_public(profile: Profile, bytes: &[u8]) -> Result<()> {
                 .map(|_| ())
                 .map_err(|_| invalid("invalid ML-DSA public key"))
         }
-        Profile::ArchivalSlhDsa | Profile::CodeBasedHqc => SlhVerifyingKey::<Sha2_256f>::try_from(bytes)
-            .map(|_| ())
-            .map_err(|_| invalid("invalid SLH-DSA public key")),
+        Profile::ArchivalSlhDsa | Profile::CodeBasedHqc | Profile::ConservativeFrodo => {
+            SlhVerifyingKey::<Sha2_256f>::try_from(bytes)
+                .map(|_| ())
+                .map_err(|_| invalid("invalid SLH-DSA public key"))
+        }
     }
 }
 
@@ -523,7 +629,7 @@ fn sign_detached(profile: Profile, msg: &[u8], sk_bytes: &[u8]) -> Result<Vec<u8
             out.extend_from_slice(pq_sig.as_bytes());
             Ok(out)
         }
-        Profile::ArchivalSlhDsa | Profile::CodeBasedHqc => {
+        Profile::ArchivalSlhDsa | Profile::CodeBasedHqc | Profile::ConservativeFrodo => {
             let sk = SlhSigningKey::<Sha2_256f>::try_from(sk_bytes)
                 .map_err(|_| invalid("invalid SLH-DSA signing key"))?;
             let mut rng = OsRng;
@@ -576,7 +682,7 @@ fn verify_detached(profile: Profile, msg: &[u8], sig_bytes: &[u8], pk_bytes: &[u
             pqcrypto_mldsa::mldsa87::verify_detached_signature(&pq_sig, msg, &pq_pk)
                 .map_err(|_| Error::Authentication)
         }
-        Profile::ArchivalSlhDsa | Profile::CodeBasedHqc => {
+        Profile::ArchivalSlhDsa | Profile::CodeBasedHqc | Profile::ConservativeFrodo => {
             let vk = SlhVerifyingKey::<Sha2_256f>::try_from(pk_bytes)
                 .map_err(|_| invalid("invalid SLH-DSA public key"))?;
             let sig = SlhSignature::<Sha2_256f>::try_from(sig_bytes)
@@ -588,7 +694,16 @@ fn verify_detached(profile: Profile, msg: &[u8], sig_bytes: &[u8], pk_bytes: &[u
 
 pub fn generation_profiles() -> Vec<GenerationProfile> {
     [
-        (Profile::Maximum, "mlkem1024_mldsa87", true),
+        (
+            Profile::ConservativeFrodo,
+            "x25519_frodokem1344_slhdsa_sha2_256f",
+            true,
+        ),
+        (
+            Profile::CodeBasedHqc,
+            "x25519_hqc256_slhdsa_sha2_256f",
+            false,
+        ),
         (
             Profile::HybridMaximum,
             "x25519_mlkem1024_ed25519_mldsa87",
@@ -599,11 +714,7 @@ pub fn generation_profiles() -> Vec<GenerationProfile> {
             "x25519_mlkem1024_slhdsa_sha2_256f",
             false,
         ),
-        (
-            Profile::CodeBasedHqc,
-            "x25519_hqc256_slhdsa_sha2_256f",
-            false,
-        ),
+        (Profile::Maximum, "mlkem1024_mldsa87", false),
         (Profile::Standard, "mlkem768_mldsa65", false),
     ]
     .into_iter()
@@ -863,7 +974,7 @@ pub fn validate_locked(locked: &LockedIdentity) -> Result<()> {
     locked.public.validate()?;
     fixed::<16>(&locked.salt)?;
     fixed::<24>(&locked.nonce)?;
-    if decode(&locked.ciphertext)?.len() > 20000 {
+    if decode(&locked.ciphertext)?.len() > 128_000 {
         return Err(invalid("secret vault too large"));
     }
     Ok(())
@@ -1469,7 +1580,8 @@ mod tests {
                 Profile::Maximum => Profile::HybridMaximum,
                 Profile::HybridMaximum => Profile::ArchivalSlhDsa,
                 Profile::ArchivalSlhDsa => Profile::CodeBasedHqc,
-                Profile::CodeBasedHqc => Profile::Standard,
+                Profile::CodeBasedHqc => Profile::ConservativeFrodo,
+                Profile::ConservativeFrodo => Profile::Standard,
             };
             let mut changed: serde_json::Value = serde_json::from_str(&encrypted).unwrap();
             changed["header"]["suite"] = opposite.message_suite().into();
@@ -1758,5 +1870,44 @@ mod tests {
 
         let sig = sign(&unlocked, b"zero-lattice signed").unwrap();
         verify(&hqc.public, b"zero-lattice signed", &sig).unwrap();
+    }
+
+    #[test]
+    fn frodokem1344_shake_default_profile_roundtrip_and_tamper_rejection() {
+        let frodo = generate("Default FrodoKEM").unwrap();
+        assert_eq!(
+            frodo.public.suite,
+            "X25519+FrodoKEM-1344-SHAKE/SLH-DSA-SHA2-256f"
+        );
+        assert_eq!(
+            decode(&frodo.public.kem).unwrap().len(),
+            32 + pqcrypto_frodo::frodokem1344shake::public_key_bytes()
+        );
+        assert_eq!(decode(&frodo.public.signing).unwrap().len(), 64);
+
+        let locked = seal(&frodo, "frodo-strong-passphrase-1344").unwrap();
+        let unlocked = unlock(&locked, "frodo-strong-passphrase-1344").unwrap();
+
+        let ct_v1 = encrypt(&frodo.public, b"unstructured lattice secret").unwrap();
+        assert_eq!(
+            decrypt(&unlocked, &ct_v1).unwrap().as_slice(),
+            b"unstructured lattice secret"
+        );
+
+        // Tamper FrodoKEM ciphertext half -> implicit rejection -> AEAD auth failure
+        let mut tampered: Message = serde_json::from_str(&ct_v1).unwrap();
+        let mut kem_ct = decode(&tampered.header.kem_ciphertext).unwrap();
+        kem_ct[100] ^= 0x01;
+        tampered.header.kem_ciphertext = B64.encode(&kem_ct);
+        assert!(decrypt(&unlocked, &serde_json::to_string(&tampered).unwrap()).is_err());
+
+        // Mixed v2 multi-recipient: FrodoKEM-1344 + HQC-256 in the same message
+        let hqc = generate_with_profile("HQC", Profile::CodeBasedHqc).unwrap();
+        let ct_v2 = encrypt_many(&[&frodo.public, &hqc.public], b"no structured lattices").unwrap();
+        assert_eq!(decrypt(&unlocked, &ct_v2).unwrap().as_slice(), b"no structured lattices");
+        assert_eq!(decrypt(&hqc, &ct_v2).unwrap().as_slice(), b"no structured lattices");
+
+        let sig = sign(&unlocked, b"frodo+slhdsa signed").unwrap();
+        verify(&frodo.public, b"frodo+slhdsa signed", &sig).unwrap();
     }
 }

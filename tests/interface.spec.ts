@@ -1369,7 +1369,7 @@ test("generation profiles show exact sizes, preserve form contents and submit th
   await page.getByRole("button", { name: "Créer les clés" }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { generatedRequest?: { profile: string } }).generatedRequest?.profile)).toBe("rsa3072");
   await page.locator('[data-mode="pq"]').click();
-  await expect(page.locator("#key-profile")).toHaveValue("mlkem1024_mldsa87");
+  await expect(page.locator("#key-profile")).toHaveValue("x25519_frodokem1344_slhdsa_sha2_256f");
   await expect(page.locator("#generation-summary")).toContainText("ML-KEM-1024");
   await expect(page.locator("#generation-summary")).toContainText("1568 octets (12544 bits)");
   await expect(page.locator("#generation-summary")).toContainText("2592 octets (20736 bits)");
