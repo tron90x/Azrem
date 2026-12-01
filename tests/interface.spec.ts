@@ -1808,3 +1808,17 @@ test("encrypted multi-device sync saves config, pushes, inspects conflicts with 
   await page.locator("#language").selectOption("kab");
   await expect(page.locator("#sync-panel")).toContainText("Amtawi s uwgelhen gar yibenkan");
 });
+
+test("simple view exposes collapsible symmetric passphrase encryption drawer in fr, en, kab", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("data-view", "simple");
+  const drawer = page.locator("#simple-symmetric-drawer");
+  await expect(drawer).toBeVisible();
+  await expect(drawer).not.toHaveAttribute("open", "");
+  await drawer.locator("summary").click();
+  await expect(page.locator("#operation-password")).toBeVisible();
+  await expect(page.locator("#symmetric-confirm")).toBeVisible();
+  await expect(drawer.locator('[data-action="encrypt_symmetric"]')).toBeVisible();
+  await page.locator("#language").selectOption("kab");
+  await expect(drawer.locator("summary")).toContainText("Wgelhen s tefyirt tuffirt (war tasarut)");
+});
