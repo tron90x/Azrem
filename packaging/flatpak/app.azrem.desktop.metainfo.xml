@@ -59,7 +59,7 @@
   <content_rating type="oars-1.1" />
 
   <releases>
-    <release version="1.1.1" date="2026-12-01">
+    <release version="1.2.0" date="2026-12-03">
       <description>
         <p>Major feature release adding Simple/Advanced view modes, WKD and VKS keyserver workflows, offline QR code and visual fingerprint verification, OpenPGP SmartCard support, PQ v2 multi-recipient and streaming encryption, multi-signer OpenPGP, Web of Trust visualization, rich editor and attachment support in browser extensions, native Wayland/Flatpak packaging, and the Djurdjura twilight theme.</p>
       </description>

@@ -2,9 +2,9 @@
 
 Application de bureau Linux indépendante, inspirée des usages de **GpgFrontend**, avec deux espaces cryptographiques et une interface **français / anglais / kabyle (latin, `kab`)**.
 
-## Version 1.1.0 — Cryptographie Post-Quantique conservatrice par défaut (`FrodoKEM-1344` + `SLH-DSA`)
+## Version 1.2.0 — Mode « Post-Quantique d’abord » (*PQ-First*) & terminologie kabyle `Aglezkwantum`
 
-Azrem **1.1.0** passe par défaut sur **`X25519+FrodoKEM-1344-SHAKE + SLH-DSA-SHA2-256f`** (réseau *non structuré* recommandé ANSSI/BSI + signature hachage pur FIPS 205), en réponse aux travaux théoriques récents sur les réseaux structurés, tout en conservant les 6 profils PQ rétrocompatibles et l’ensemble de la suite **1.0.0** (100 % locale, sans télémétrie, en français, anglais et kabyle) :
+Azrem **1.2.0** démarre directement sur l’espace **Post-Quantique** (*`Aglezkwantum`* en kabyle, d’après le lexique informatique de Samiya At Velaid) avec **`X25519+FrodoKEM-1344-SHAKE + SLH-DSA-SHA2-256f`** par défaut, 4 profils Catégorie NIST 5, chiffrement symétrique par phrase secrète (`Argon2id + XChaCha20-Poly1305`) en Vue simple et Vue avancée, et OpenPGP conservé en mode compatibilité (Git, Thunderbird, archives) avec avertissement CNSA 2.0 / 2027 :
 
 - **Interface adaptative (Vue simple / Vue avancée)** : démarrage en **Vue simple** épurée par défaut pour les usages quotidiens, bascule vers la **Vue avancée** mémorisée entre les sessions, et **Assistant de démarrage (Onboarding Wizard)** en 4 étapes animées et 3 langues.
 - **Cryptographie Post-Quantique diversifiée (4 profils Catégorie NIST 5 — mode PQ par défaut)** :
