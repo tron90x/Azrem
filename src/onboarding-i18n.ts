@@ -69,7 +69,7 @@ export const onboardingKab: OnboardingMessages = {
   obStep1Desc: "Azrem iteddu 100 % deg uselkim-ik, war aqeddac, war aḍfar. Tamagit-ik tebna ɣef snat n tisura : tasarut tazayazt (am lqefl yeldin i tzemreḍ ad tebḍuḍ akken ad ak-d-aznen iznan yettwawgelhnen) d tsarut tusligt (d nettat kan i yeldin iznan-ik u yezemlen s yisem-ik — tettɣima deg uselkim-ik kan, tettwaḥrez s tefyirt tuffirt).",
   obStep1Tip: "Tixutert : seqdec Taskant taḥerfit i yal ass, neɣ uɣal ɣer Taskant leqqayen melmi tebɣiḍ i yigrawen, tikarḍiwin, imseddayen PQ d yimaɣnuyen.",
   obStep2Title: "2. Snulfu neɣ kter tamagit-ik",
-  obStep2Desc: "Rzu ɣer « Tamagit d tisura » akken ad tesnulfuḍ tasarut-ik tamezwarut OpenPGP (yemṣadan d GnuPG, Thunderbird, Proton…) neɣ deffir n kwantum (ML-KEM / ML-DSA). Fren tafyirt tuffirt iǧehden n xerṣum 12 n yisekkilen. Tzemreḍ daɣen ad tektereḍ tisura tizayazin n yimdanen-ik s ufaylu, aḍris neɣ anadi WKD/HKP.",
+  obStep2Desc: "Rzu ɣer « Tamagit d tisura » akken ad tesnulfuḍ tasarut-ik tamezwarut Aglezkwantum (FrodoKEM-1344 / HQC-256 / SLH-DSA) neɣ OpenPGP (yemṣadan d GnuPG, Thunderbird, Proton…). Fren tafyirt tuffirt iǧehden n xerṣum 12 n yisekkilen. Tzemreḍ daɣen ad tektereḍ tisura tizayazin n yimdanen-ik s ufaylu, aḍris neɣ anadi WKD/HKP.",
   obStep2Action: "Ldi Timagitin d tisura",
   obStep2HasKeys: "Tesɛiḍ yakan xerṣum yiwet n tsarut deg umaɣnu-a — igerrez!",
   obStep2NoKeys: "Ulac tasarut tura : bdu s usnulfu n tmagit-ik.",
