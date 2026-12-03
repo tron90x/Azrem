@@ -7,13 +7,12 @@ Application de bureau Linux indépendante, inspirée des usages de **GpgFrontend
 Azrem **1.1.0** passe par défaut sur **`X25519+FrodoKEM-1344-SHAKE + SLH-DSA-SHA2-256f`** (réseau *non structuré* recommandé ANSSI/BSI + signature hachage pur FIPS 205), en réponse aux travaux théoriques récents sur les réseaux structurés, tout en conservant les 6 profils PQ rétrocompatibles et l’ensemble de la suite **1.0.0** (100 % locale, sans télémétrie, en français, anglais et kabyle) :
 
 - **Interface adaptative (Vue simple / Vue avancée)** : démarrage en **Vue simple** épurée par défaut pour les usages quotidiens, bascule vers la **Vue avancée** mémorisée entre les sessions, et **Assistant de démarrage (Onboarding Wizard)** en 4 étapes animées et 3 langues.
-- **Cryptographie Post-Quantique diversifiée (6 profils — sans dépendance aux réseaux structurés par défaut)** :
-  - **`X25519+FrodoKEM-1344-SHAKE` + `SLH-DSA-SHA2-256f`** *(par défaut — réseau non structuré recommandé ANSSI/BSI + hachage pur FIPS 205, NIST 5)*
-  - **100 % sans réseaux (codes correcteurs + hachage pur)** : `X25519+HQC-256` + `SLH-DSA-SHA2-256f` *(NIST 5)*
-  - **Hybride ANSSI/BSI compact** : `X25519+ML-KEM-1024` + `Ed25519+ML-DSA-87` *(NIST 5)*
-  - **Archivage FIPS 205** : `X25519+ML-KEM-1024` + `SLH-DSA-SHA2-256f` *(NIST 5)*
-  - **Standards NIST compacts** : `ML-KEM-1024 + ML-DSA-87` *(NIST 5)* et `ML-KEM-768 + ML-DSA-65` *(NIST 3)*
-  - Support complet PQ v2 **multi-destinataires** (mixtes) et **chiffrement de fichiers en flux (`AZPQ2`)**.
+- **Cryptographie Post-Quantique diversifiée (4 profils Catégorie NIST 5 — mode PQ par défaut)** :
+  - **`X25519+FrodoKEM-1344-SHAKE` + `SLH-DSA-SHA2-256f`** *(par défaut — réseau non structuré recommandé ANSSI/BSI + hachage pur FIPS 205)*
+  - **100 % sans réseaux (codes correcteurs + hachage pur)** : `X25519+HQC-256` + `SLH-DSA-SHA2-256f`
+  - **Hybride ANSSI/BSI compact** : `X25519+ML-KEM-1024` + `Ed25519+ML-DSA-87`
+  - **CNSA 2.0 pur compact** : `ML-KEM-1024 + ML-DSA-87` *(rétrocompatibilité complète en lecture pour les anciennes clés ML-KEM-768/ML-DSA-65)*
+  - Support complet PQ v2 **multi-destinataires** (mixtes), **chiffrement de fichiers en flux (`AZPQ2`)** et **chiffrement symétrique par phrase secrète (`Argon2id + XChaCha20-Poly1305`)**.
 - **Mode CLI (`azrem-cli`) & intégration Git** : signature et vérification automatiques de commits et tags Git (`azrem-cli git setup`), automatisation de scripts PQ v2 (`--stream`, `--json`) et OpenPGP isolé. Voir le [tutoriel CLI & Git](docs/CLI-GIT-TUTORIAL.md).
 - **Synchronisation chiffrée multi-appareils** : synchronisation de bout en bout (`Argon2id + XChaCha20-Poly1305`) via **dossier synchronisé** (Syncthing, Nextcloud, USB, NAS) ou **serveur WebDAV HTTPS**, avec détection de conflits et inspection préalable avant restauration.
 - **Sauvegardes résilientes hors ligne** :

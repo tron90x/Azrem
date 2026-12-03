@@ -1372,13 +1372,13 @@ test("generation profiles show exact sizes, preserve form contents and submit th
   await expect.poll(() => page.evaluate(() => (window as unknown as { generatedRequest?: { profile: string } }).generatedRequest?.profile)).toBe("rsa3072");
   await page.locator('[data-mode="pq"]').click();
   await expect(page.locator("#key-profile")).toHaveValue("x25519_frodokem1344_slhdsa_sha2_256f");
-  await expect(page.locator("#generation-summary")).toContainText("ML-KEM-1024");
-  await expect(page.locator("#generation-summary")).toContainText("1568 octets (12544 bits)");
-  await expect(page.locator("#generation-summary")).toContainText("2592 octets (20736 bits)");
+  await expect(page.locator("#generation-summary")).toContainText("X25519+FrodoKEM-1344-SHAKE");
+  await expect(page.locator("#generation-summary")).toContainText("21552 octets");
+  await expect(page.locator("#generation-summary")).toContainText("SLH-DSA-SHA2-256f");
   await expect(page.locator("#generation-summary")).toContainText("NIST 5");
-  await page.locator("#key-profile").selectOption("mlkem768_mldsa65");
-  await expect(page.locator("#generation-summary")).toContainText("1184 octets (9472 bits)");
-  await expect(page.locator("#generation-summary")).toContainText("NIST 3");
+  await page.locator("#key-profile").selectOption("x25519_hqc256_slhdsa_sha2_256f");
+  await expect(page.locator("#generation-summary")).toContainText("7277 octets");
+  await expect(page.locator("#generation-summary")).toContainText("NIST 5");
   for (const selector of ["#language", "#key-profile", "#key-profile option"]) {
     await expect(page.locator(selector).first()).toHaveCSS("color", "rgb(23, 43, 54)");
     await expect(page.locator(selector).first()).toHaveCSS("background-color", "rgb(237, 243, 245)");

@@ -709,13 +709,7 @@ pub fn generation_profiles() -> Vec<GenerationProfile> {
             "x25519_mlkem1024_ed25519_mldsa87",
             false,
         ),
-        (
-            Profile::ArchivalSlhDsa,
-            "x25519_mlkem1024_slhdsa_sha2_256f",
-            false,
-        ),
         (Profile::Maximum, "mlkem1024_mldsa87", false),
-        (Profile::Standard, "mlkem768_mldsa65", false),
     ]
     .into_iter()
     .map(|(profile, id, default)| GenerationProfile {
