@@ -1550,6 +1550,91 @@ pub fn verify(public: &PublicIdentity, message: &[u8], text: &str) -> Result<()>
     )
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SymmetricHeader {
+    kind: String,
+    version: u32,
+    suite: String,
+    salt: String,
+    nonce: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SymmetricMessage {
+    header: SymmetricHeader,
+    ciphertext: String,
+}
+
+pub fn is_symmetric_document(text: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(text)
+        .ok()
+        .is_some_and(|v| v["header"]["kind"].as_str() == Some("azrem-pq-symmetric"))
+}
+
+pub fn encrypt_symmetric(plaintext: &[u8], password: &str) -> Result<String> {
+    if plaintext.len() > MAX_PLAINTEXT {
+        return Err(Error::TooLarge);
+    }
+    if password.chars().count() < 12 {
+        return Err(invalid("passphrase must contain at least 12 characters"));
+    }
+    let mut salt = [0u8; 16];
+    let mut nonce = [0u8; 24];
+    OsRng.fill_bytes(&mut salt);
+    OsRng.fill_bytes(&mut nonce);
+    let key = password_key(password, &salt)?;
+    let header = SymmetricHeader {
+        kind: "azrem-pq-symmetric".into(),
+        version: 1,
+        suite: VAULT_SUITE.into(),
+        salt: B64.encode(salt),
+        nonce: B64.encode(nonce),
+    };
+    let aad = serde_json::to_vec(&header)?;
+    let ct = XChaCha20Poly1305::new((&*key).into())
+        .encrypt(
+            XNonce::from_slice(&nonce),
+            Payload {
+                msg: plaintext,
+                aad: &aad,
+            },
+        )
+        .map_err(|_| Error::Authentication)?;
+    Ok(serde_json::to_string_pretty(&SymmetricMessage {
+        header,
+        ciphertext: B64.encode(ct),
+    })?)
+}
+
+pub fn decrypt_symmetric(text: &str, password: &str) -> Result<Zeroizing<Vec<u8>>> {
+    let msg: SymmetricMessage = parse(text)?;
+    let h = &msg.header;
+    if h.kind != "azrem-pq-symmetric" || h.version != 1 || h.suite != VAULT_SUITE {
+        return Err(invalid("unsupported PQ symmetric document"));
+    }
+    let salt = fixed::<16>(&h.salt)?;
+    let nonce = fixed::<24>(&h.nonce)?;
+    let key = password_key(password, &salt)?;
+    let aad = serde_json::to_vec(h)?;
+    let plaintext = Zeroizing::new(
+        XChaCha20Poly1305::new((&*key).into())
+            .decrypt(
+                XNonce::from_slice(&nonce),
+                Payload {
+                    msg: &decode(&msg.ciphertext)?,
+                    aad: &aad,
+                },
+            )
+            .map_err(|_| Error::Authentication)?,
+    );
+    if plaintext.len() > MAX_PLAINTEXT {
+        return Err(Error::TooLarge);
+    }
+    Ok(plaintext)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1909,5 +1994,20 @@ mod tests {
 
         let sig = sign(&unlocked, b"frodo+slhdsa signed").unwrap();
         verify(&frodo.public, b"frodo+slhdsa signed", &sig).unwrap();
+    }
+
+    #[test]
+    fn symmetric_passphrase_roundtrip_and_tamper_rejection() {
+        assert!(encrypt_symmetric(b"secret", "short").is_err());
+        let enc = encrypt_symmetric(b"quantum-safe passphrase secret", "strong-passphrase-2026").unwrap();
+        assert!(is_symmetric_document(&enc));
+        assert_eq!(
+            decrypt_symmetric(&enc, "strong-passphrase-2026").unwrap().as_slice(),
+            b"quantum-safe passphrase secret"
+        );
+        assert!(decrypt_symmetric(&enc, "wrong-passphrase-2026").is_err());
+        let mut tampered: SymmetricMessage = serde_json::from_str(&enc).unwrap();
+        tampered.header.salt = B64.encode([9u8; 16]);
+        assert!(decrypt_symmetric(&serde_json::to_string(&tampered).unwrap(), "strong-passphrase-2026").is_err());
     }
 }

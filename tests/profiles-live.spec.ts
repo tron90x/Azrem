@@ -3,6 +3,7 @@ import { test,expect,type Page } from "@playwright/test";
 async function mockApplication(page:Page) {
   await page.addInitScript(()=>{
     if(!localStorage.getItem("azrem-view-mode"))localStorage.setItem("azrem-view-mode","advanced");
+    if(!localStorage.getItem("azrem-mode"))localStorage.setItem("azrem-mode","openpgp");
     const defaults=()=>({language:"fr",default_mode:"openpgp",default_engine:"gnupg",armor:true,signature_mode:"detached",openpgp_profile:"rsa4096",pq_profile:"mlkem1024_mldsa87",keyserver:"https://keys.openpgp.org",autosave:true,restore_session:true,auto_lock_minutes:15,editor_font_size:13});
     const saved=JSON.parse(localStorage.getItem("test-profile-state")||"null")||{active:"default",revision:0,profiles:{default:{configured:false,revision:0,preferences:defaults(),entries:[],session:null,phrase:""},["1".repeat(32)]:{configured:false,revision:0,preferences:defaults(),entries:[],session:null,phrase:""}}};
     const requests:Record<string,any>[]=[];const unlocked:Record<string,boolean>={};const fp="A".repeat(40);

@@ -2,6 +2,7 @@ import {test,expect,type Page} from "@playwright/test";
 async function fixture(page:Page,locked=false){
   await page.addInitScript((locked:boolean)=>{
     if(!localStorage.getItem("azrem-view-mode"))localStorage.setItem("azrem-view-mode","advanced");
+    if(!localStorage.getItem("azrem-mode"))localStorage.setItem("azrem-mode","openpgp");
     const w=window as any,requests:any[]=[];let revision=0;let grants:any[]=locked?[{client:{browser:"firefox",extension_id:"fixture@example.invalid"},profile_id:"default",read_catalog:true}]:[];
     const preferences={language:"fr",default_mode:"openpgp",default_engine:"gnupg",armor:true,signature_mode:"detached",openpgp_profile:"rsa4096",pq_profile:"mlkem1024_mldsa87",keyserver:"https://keys.openpgp.org",autosave:true,restore_session:true,auto_lock_minutes:15,editor_font_size:13};
     const snapshot=()=>({openpgp:[],pq:[],unlocked:null,gpg_version:"test",engine_error:"",workspace:{base_directory:"/tmp/browser-fixture",active_id:"default",portable:false,revision:0,profiles:[{id:"default",name:"Default",directory:"/tmp/browser-fixture",external:false,available:true}]},application:{configured:locked,locked,revision:0,preferences,has_session:false,entries:[]}});

@@ -3,6 +3,7 @@ import {test,expect,type Page} from "@playwright/test";
 async function desktop(page:Page){
   await page.addInitScript(()=>{
     if(!localStorage.getItem("azrem-view-mode"))localStorage.setItem("azrem-view-mode","advanced");
+    if(!localStorage.getItem("azrem-mode"))localStorage.setItem("azrem-mode","openpgp");
     const calls:{command:string;args:any}[]=[],callbacks:Function[]=[],events:Record<string,number>={};let maximized=false;
     const catalog={gnupg:{version:"test",keys:[],error:""},rpgp:{version:"test",keys:[],rfc9980_algorithms:[]},extensions:{revision:0,providers:[]},modules:{revision:0,modules:[],publishers:{revision:0,publishers:[]}}};
     const snapshot={openpgp:[],pq:[],unlocked:null,gpg_version:"test",engine_error:"",workspace:{base_directory:"/tmp/theme-fixture",active_id:"default",portable:false,revision:0,profiles:[{id:"default",name:"Default",directory:"/tmp/theme-fixture",external:false,available:true}]}};

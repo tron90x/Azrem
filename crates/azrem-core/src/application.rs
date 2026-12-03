@@ -79,7 +79,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             language: "fr".into(),
-            default_mode: "openpgp".into(),
+            default_mode: "pq".into(),
             default_engine: "gnupg".into(),
             armor: true,
             signature_mode: "detached".into(),

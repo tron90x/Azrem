@@ -2,9 +2,10 @@ import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
 test.beforeEach(async ({ page }, info) => {
-  if (!info.title.includes("simple view")) {
+  if (!info.title.includes("simple view") && !info.title.includes("Post-Quantum mode by default")) {
     await page.addInitScript(() => {
       if (!localStorage.getItem("azrem-view-mode")) localStorage.setItem("azrem-view-mode", "advanced");
+      if (!localStorage.getItem("azrem-mode")) localStorage.setItem("azrem-mode", "openpgp");
     });
   }
 });
@@ -21,6 +22,7 @@ test("fresh startup opens in simple view by default and persists switching to ad
   await page.locator('[data-view-mode="advanced"]').click();
   await expect(page.locator("html")).toHaveAttribute("data-view", "advanced");
   await expect(page.locator("nav [data-page]")).toHaveCount(7);
+  await page.locator('[data-mode="openpgp"]').click();
   await expect(page.locator("#pgp-options")).toBeVisible();
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-view", "advanced");
@@ -1821,4 +1823,17 @@ test("simple view exposes collapsible symmetric passphrase encryption drawer in 
   await expect(drawer.locator('[data-action="encrypt_symmetric"]')).toBeVisible();
   await page.locator("#language").selectOption("kab");
   await expect(drawer.locator("summary")).toContainText("Wgelhen s tefyirt tuffirt (war tasarut)");
+});
+
+test("Azrem starts in Post-Quantum mode by default with symmetric drawer and warns on OpenPGP legacy switch", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator('[data-mode="pq"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator('[data-mode="openpgp"]')).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator(".notice.quantum")).toContainText("FrodoKEM-1344");
+  await expect(page.locator("#simple-symmetric-drawer")).toBeVisible();
+  await page.locator('[data-mode="openpgp"]').click();
+  await expect(page.locator('[data-mode="openpgp"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".notice")).toContainText("CNSA 2.0");
+  await page.reload();
+  await expect(page.locator('[data-mode="openpgp"]')).toHaveAttribute("aria-pressed", "true");
 });

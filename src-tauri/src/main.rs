@@ -773,14 +773,18 @@ impl Store {
                         }
                     }
                     Action::Decrypt => {
+                        let text = std::str::from_utf8(input)
+                            .map_err(|_| invalid("UTF-8 PQ document required"))?;
+                        if pq::is_symmetric_document(text) {
+                            let pass = password.ok_or_else(|| {
+                                invalid("enter the passphrase to decrypt this symmetric PQ message")
+                            })?;
+                            return Ok(OperationOutcome::plain(pq::decrypt_symmetric(text, pass)?));
+                        }
                         let identity = session
                             .as_ref()
                             .ok_or_else(|| invalid("unlock your PQ secret key first"))?;
-                        Ok(OperationOutcome::plain(pq::decrypt(
-                            identity,
-                            std::str::from_utf8(input)
-                                .map_err(|_| invalid("UTF-8 PQ document required"))?,
-                        )?))
+                        Ok(OperationOutcome::plain(pq::decrypt(identity, text)?))
                     }
                     Action::Sign => {
                         let identity = session
@@ -805,7 +809,15 @@ impl Store {
                             verification: None,
                         })
                     }
-                    Action::EncryptSign | Action::DecryptVerify | Action::EncryptSymmetric => {
+                    Action::EncryptSymmetric => {
+                        let pass = password.ok_or_else(|| {
+                            invalid("passphrase of at least 12 characters required")
+                        })?;
+                        Ok(OperationOutcome::plain(Zeroizing::new(
+                            pq::encrypt_symmetric(input, pass)?.into_bytes(),
+                        )))
+                    }
+                    Action::EncryptSign | Action::DecryptVerify => {
                         Err(invalid("this operation is available in OpenPGP mode only"))
                     }
                 }
